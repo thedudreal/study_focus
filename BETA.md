@@ -10,7 +10,7 @@ público, as licenças precisam ser buscadas e registradas antes.
 Regras mínimas da beta:
 
 - acesso somente autenticado e por convite/allowlist;
-- visitante anônimo desativado ou sem acesso ao banco real de questões;
+- login por e-mail e senha, sem entrada anônima e sem OTP dependente de gateway externo;
 - nenhum link público, compartilhável ou indexável para questões reais;
 - PDFs, banco de questões, backups e exports fora do GitHub público;
 - fonte, URL de origem e licença registrados por prova, com licença
@@ -118,55 +118,115 @@ Desenho seguro:
 
 ## Checklist para colocar a beta no ar
 
-Ainda não há URL de beta confirmada neste repositório nem configuração de
-hosting frontend versionada. Não inventar deploy sem acesso às contas.
+Projeto Convex da beta: `study-focus-beta`. A Vercel hospeda o frontend e o
+build publica o backend Convex junto, usando `vercel.json` versionado:
 
-### Contas e ambientes
+```text
+npx convex deploy --cmd 'npm run build' --cmd-url-env-var-name VITE_CONVEX_URL
+```
 
-- [ ] Conta Convex do mantenedor, com deployment separado para beta/produção.
-- [ ] Conta de hosting frontend escolhida pelo mantenedor.
-- [ ] Repositório conectado ao hosting, com branch de beta definida.
-- [ ] Domínio ou subdomínio privado da beta, se desejado.
-- [ ] Lista inicial de colegas convidados e regra de allowlist.
+Não há URL de beta confirmada neste repositório. Não inventar deploy nem
+deployment sem acesso às contas.
 
-### Variáveis e segredos
+### 1. Chave de deploy do Convex
 
-Configurar nos painéis, nunca commitar valores reais:
+1. No Convex, abra o projeto `study-focus-beta`.
+2. Selecione o deployment **Production**. Neste projeto separado, ele é o
+   ambiente principal da beta fechada.
+3. Vá em **Settings > Deploy keys**.
+4. Gere uma chave chamada `vercel-beta`.
+5. Copie a chave somente para colar no painel da Vercel. Nunca cole a chave
+   em chat, issue, commit, arquivo `.env` versionado ou documento.
+6. Se uma chave for exposta em qualquer lugar, revogue-a no Convex e gere
+   outra antes de continuar.
 
-- Frontend público: `VITE_CONVEX_URL`.
-- Frontend opcional de monitoramento/integração: `VITE_VLY_APP_ID` e
-  `VITE_VLY_MONITORING_URL`, somente se essa integração continuar em uso.
-- Convex/CLI local: `CONVEX_DEPLOYMENT`.
-- Convex Auth: `CONVEX_SITE_URL` apontando para a origem real da beta e
-  variáveis exigidas pela configuração atual de autenticação.
-- Integrações server-side somente se forem usadas: chave de busca de gabarito
-  e credenciais do gateway de e-mail/integração. Sem uso, não configurar.
-- Rotacionar qualquer credencial que já tenha sido exposta fora do cofre e
-  remover arquivos sensíveis do repositório e do histórico com confirmação
-  específica do mantenedor. `.gitignore` não apaga histórico.
+### 2. Projeto e variável na Vercel
 
-### Build e deploy
+1. Crie/importe o projeto Vercel a partir do repositório
+   `thedudreal/study_focus`, branch `main`, raiz do repositório.
+2. Não altere o build command manualmente se o `vercel.json` já estiver na
+   branch: ele instala com `npm ci`, publica o Convex, injeta
+   `VITE_CONVEX_URL` no build do Vite e usa `dist` como saída.
+3. Em **Settings > Environment Variables**, crie:
+   - Nome: `CONVEX_DEPLOY_KEY`
+   - Valor: a chave Production gerada no passo anterior
+   - Tipo: sensível/encrypted, conforme a opção do painel
+   - Ambiente: **Production** somente
+4. Não cadastre a chave para Preview/Development sem um deployment Convex
+   separado para esses ambientes. Preview da Vercel não deve publicar no
+   backend principal da beta por acidente.
+5. Faça o primeiro deploy de Production somente depois de cadastrar a
+   variável. Se o build falhar, leia o log sem colar segredos em chat.
 
-- [x] Instalar dependências com lockfile consistente (`npm ci` validado
-      localmente em 12/12/2026).
-- [ ] Rodar codegen Convex com o deployment de desenvolvimento/beta.
-- [x] Rodar testes unitários (142/142 em 12/12/2026).
-- [ ] Rodar typecheck e build após o codegen.
-- [x] Corrigir os erros e warnings de lint (`npm run lint` limpo em
-      12/12/2026).
-- [ ] Publicar funções Convex no deployment da beta.
-- [ ] Build do frontend com `npm run build` ou comando equivalente do hosting.
-- [ ] Publicar frontend e apontar `VITE_CONVEX_URL` para o deployment certo.
-- [ ] Configurar origens/redirects de autenticação para o domínio da beta.
-- [ ] Criar o primeiro usuário, promover admin por procedimento controlado e
-      testar que usuário comum não acessa painel/importação.
-- [ ] Seed somente com conteúdo `[DEMO]` rotulado, se necessário. Não semear
-      questões reais no repositório nem em ambiente público.
+### 3. URL do site e chaves do Convex Auth
+
+O deployment novo precisa de `SITE_URL` e das chaves de assinatura do Convex
+Auth antes do primeiro login real. Depois que a Vercel entregar a URL real
+da beta, o mantenedor, autenticado na CLI do Convex e dentro do repositório,
+executa uma única vez:
+
+```bash
+npx @convex-dev/auth --prod --web-server-url https://nome-da-beta.vercel.app
+```
+
+Troque o exemplo pela origem exata da beta, sem caminho no final. O setup
+oficial grava `SITE_URL` e gera as chaves de assinatura no deployment
+Production. Não copie valores de chave para chat, repo ou documento.
+
+Se o setup perguntar se deve sobrescrever chaves já existentes depois que
+houver usuários, responda **não**, salvo em uma rotação planejada: trocar as
+chaves invalida sessões/tokens existentes. Não altere `CONVEX_SITE_URL`
+manualmente; ela representa a origem HTTP do próprio deployment Convex.
+Se trocar domínio, atualize `SITE_URL` e faça um novo deploy.
+
+### 4. Primeiro admin
+
+1. Abra a URL da beta e crie a primeira conta com e-mail e senha pela tela
+   **Criar conta na beta**. Ela nascerá pendente; isso é esperado.
+2. No painel do Convex, com acesso de dono do deployment, execute a função
+   interna `access:promoteFirstAdmin` informando o mesmo e-mail cadastrado.
+   Alternativa pela CLI autenticada do mantenedor:
+
+   ```bash
+   npx convex run --prod access:promoteFirstAdmin '{"email":"seu@email.com"}'
+   ```
+
+3. Essa função é interna, não pode ser chamada pelo navegador e se recusa a
+   rodar se já existir outro admin. Não há e-mail ou senha de admin no repo.
+4. Recarregue a beta. A conta deve entrar aprovada e ver **Admin da beta** no
+   menu da conta.
+
+### 5. Aprovar colegas
+
+1. Cada colega cria conta com nome, e-mail e senha.
+2. Ele verá **Acesso aguardando aprovação** e não acessará questões,
+   sessões, ranking, favoritos, erros ou importação.
+3. O admin abre **Admin da beta > Usuários da beta** e aprova somente quem
+   foi convidado.
+4. Recusar ou devolver para pendente revoga o acesso nas queries e mutations
+   do backend, não apenas na interface.
+5. Não compartilhe conta de admin. Cada colega usa a própria conta.
+
+### Validação já feita localmente
+
+- [x] Lockfile consistente e `npm ci` validado.
+- [x] Testes unitários existentes e regra de aprovação da beta.
+- [x] Lint limpo antes desta etapa; repetir após o diff final.
+- [ ] Codegen, typecheck e build completos com o deployment
+      `study-focus-beta`. Sem `src/convex/_generated`, build local completo
+      continua bloqueado.
+- [ ] Deploy real Convex + Vercel.
+- [ ] Login real, primeiro admin e aprovação de um colega.
 
 ### Smoke tests obrigatórios
 
-- [ ] Usuário não convidado não acessa questões reais.
-- [ ] Login/logout e retorno para a rota original funcionam.
+- [ ] Visitante deslogado não acessa questões, exames, taxonomia ou ranking.
+- [ ] Conta recém-criada fica pendente e não acessa questões reais.
+- [ ] Admin aprova um colega e o acesso libera após recarregar.
+- [ ] Admin recusa/devolve para pendente e o acesso fecha no backend.
+- [ ] Login/logout com e-mail e senha funcionam; senha errada mostra erro claro.
+- [ ] Não existe entrada anônima nem código por e-mail na tela de login.
+- [ ] Usuário comum aprovado não acessa painel/importação admin.
 - [ ] Sessão imediata só mostra correção depois de responder aquela questão.
 - [ ] Questão corrente não respondida não recebe gabarito no payload.
 - [ ] Simulado/prova não mostra acerto, letra, explicação ou contagens antes
@@ -175,7 +235,7 @@ Configurar nos painéis, nunca commitar valores reais:
 - [ ] Finalizar duas vezes não duplica tentativa, XP, erros ou contagem diária.
 - [ ] Revisão após o fim não revela gabarito de questão não respondida.
 - [ ] Histórico não vaza resultado de prova em andamento.
-- [ ] Ranking exige autenticação e não exibe e-mail.
+- [ ] Ranking exige usuário aprovado e não exibe e-mail.
 - [ ] Admin importa PDF em ambiente controlado; questão sem gabarito válido
       fica bloqueada e nada publica automaticamente.
 - [ ] Questão com gabarito provisório ou licença pendente não vira pública.

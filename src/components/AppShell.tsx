@@ -16,6 +16,7 @@ import {
   User,
   LogOut,
   History,
+  ShieldCheck,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router";
@@ -30,7 +31,7 @@ const NAV_ITEMS = [
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { user, signOut } = useAuth();
+  const { user, isAdmin, signOut } = useAuth();
   const navigate = useNavigate();
 
   const handleSignOut = async () => {
@@ -84,13 +85,19 @@ export function AppShell({ children }: { children: ReactNode }) {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
                 <DropdownMenuLabel className="font-mono-tech text-xs">
-                  {user?.email ?? "usuário anônimo"}
+                  {user?.email ?? "conta sem e-mail"}
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => navigate("/app/profile")}>
                   <User className="size-4" />
                   Perfil
                 </DropdownMenuItem>
+                {isAdmin && (
+                  <DropdownMenuItem onClick={() => navigate("/app/admin/users")}>
+                    <ShieldCheck className="size-4" />
+                    Admin da beta
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={handleSignOut}

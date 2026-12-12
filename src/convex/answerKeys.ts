@@ -1,4 +1,4 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { requireAdminUserId } from "./access";
 import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import type { DataModel, Id } from "./_generated/dataModel";
@@ -60,13 +60,8 @@ export async function ensureSearchForHash(
 
 async function requireAdmin(
   ctx: GenericMutationCtx<DataModel> | GenericQueryCtx<DataModel>,
-): Promise<void> {
-  const userId = await getAuthUserId(ctx as never);
-  if (userId === null) throw new Error("Não autenticado");
-  const user = await ctx.db.get(userId);
-  if (user?.role !== "admin") {
-    throw new Error("Acesso restrito a administradores");
-  }
+): Promise<Id<"users">> {
+  return await requireAdminUserId(ctx);
 }
 
 // ============================================================

@@ -16,6 +16,13 @@ export const roleValidator = v.union(
 );
 export type Role = Infer<typeof roleValidator>;
 
+export const betaAccessStatusValidator = v.union(
+  v.literal("pending"),
+  v.literal("approved"),
+  v.literal("rejected"),
+);
+export type BetaAccessStatus = Infer<typeof betaAccessStatusValidator>;
+
 // ============================================================
 // DOMÍNIO: TAXONOMIA (Área → Matéria → Tópico → Subtópico)
 // ============================================================
@@ -669,6 +676,11 @@ const schema = defineSchema(
       emailVerificationTime: v.optional(v.number()),
       isAnonymous: v.optional(v.boolean()),
       role: v.optional(roleValidator),
+      // Beta fechada: ausente = pendente para usuário comum. Admin legado
+      // continua aprovado pela regra em lib/betaAccess.ts.
+      betaAccessStatus: v.optional(betaAccessStatusValidator),
+      betaAccessUpdatedAt: v.optional(v.number()),
+      betaAccessUpdatedBy: v.optional(v.id("users")),
     }).index("email", ["email"]), // do not remove or modify
 
     taxonomyNodes,

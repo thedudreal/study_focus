@@ -1,4 +1,4 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { requireBetaUserId } from "./access";
 import { query } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 
@@ -11,8 +11,7 @@ import type { Id } from "./_generated/dataModel";
 export const getTodayState = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) return null;
+    const userId = await requireBetaUserId(ctx);
 
     const today = new Date().toISOString().slice(0, 10);
     const daily = await ctx.db
@@ -33,8 +32,7 @@ export const getTodayState = query({
 export const getWeeklyRanking = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) throw new Error("Não autenticado");
+    await requireBetaUserId(ctx);
     const weekAgo = Date.now() - 7 * 86_400_000;
 
     const attempts = await ctx.db.query("questionAttempts").collect();

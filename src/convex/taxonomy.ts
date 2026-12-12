@@ -1,10 +1,12 @@
 import { query } from "./_generated/server";
+import { requireBetaUser } from "./access";
 import { v } from "convex/values";
 
 /** Áreas raiz (level=area), ordenadas. */
 export const listAreas = query({
   args: {},
   handler: async (ctx) => {
+    await requireBetaUser(ctx);
     const all = await ctx.db.query("taxonomyNodes").collect();
     return all
       .filter((n) => n.level === "area")
@@ -16,6 +18,7 @@ export const listAreas = query({
 export const listChildren = query({
   args: { parentId: v.id("taxonomyNodes") },
   handler: async (ctx, { parentId }) => {
+    await requireBetaUser(ctx);
     const all = await ctx.db.query("taxonomyNodes").collect();
     return all
       .filter((n) => n.parentId === parentId)
@@ -27,6 +30,7 @@ export const listChildren = query({
 export const treeWithCounts = query({
   args: {},
   handler: async (ctx) => {
+    await requireBetaUser(ctx);
     const nodes = await ctx.db.query("taxonomyNodes").collect();
     const questions = await ctx.db
       .query("questions")
@@ -68,6 +72,7 @@ export const treeWithCounts = query({
 export const searchSubjects = query({
   args: { term: v.string() },
   handler: async (ctx, { term }) => {
+    await requireBetaUser(ctx);
     const normalized = term.trim().toLowerCase();
     if (normalized.length < 2) return [];
     const all = await ctx.db.query("taxonomyNodes").collect();

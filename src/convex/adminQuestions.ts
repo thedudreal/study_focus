@@ -1,4 +1,6 @@
+import { requireAdminUserId } from "./access";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { isAdmin } from "./lib/betaAccess";
 import { query, mutation } from "./_generated/server";
 import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import type { DataModel, Id, Doc } from "./_generated/dataModel";
@@ -18,13 +20,7 @@ import {
 async function requireAdmin(
   ctx: GenericMutationCtx<DataModel> | GenericQueryCtx<DataModel>,
 ): Promise<Id<"users">> {
-  const userId = await getAuthUserId(ctx as never);
-  if (userId === null) throw new Error("Não autenticado");
-  const user = await ctx.db.get(userId);
-  if (user?.role !== "admin") {
-    throw new Error("Acesso restrito a administradores");
-  }
-  return userId;
+  return await requireAdminUserId(ctx);
 }
 
 const statusValidator = v.union(
@@ -41,7 +37,7 @@ export const getCurrentUserRole = query({
     const userId = await getAuthUserId(ctx as never);
     if (userId === null) return null;
     const user = await ctx.db.get(userId);
-    return user?.role ?? null;
+    return isAdmin(user) ? "admin" : user?.role ?? null;
   },
 });
 
