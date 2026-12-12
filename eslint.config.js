@@ -6,7 +6,10 @@ import tseslint from "typescript-eslint";
 import eslintConfigPrettier from "eslint-config-prettier/flat";
 
 export default tseslint.config(
-  { ignores: ["dist"] },
+  {
+    // vly-toolbar-readonly.tsx is vendor-generated and marked read-only.
+    ignores: ["dist", "vly-toolbar-readonly.tsx"],
+  },
   {
     extends: [
       js.configs.recommended,
