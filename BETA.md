@@ -147,12 +147,13 @@ Configurar nos painéis, nunca commitar valores reais:
 
 ### Build e deploy
 
-- [ ] Instalar dependências com lockfile consistente. Hoje `package.json` e
-      `package-lock.json` estão fora de sincronia para instalação limpa.
+- [x] Instalar dependências com lockfile consistente (`npm ci` validado
+      localmente em 12/12/2026).
 - [ ] Rodar codegen Convex com o deployment de desenvolvimento/beta.
-- [ ] Rodar testes unitários.
+- [x] Rodar testes unitários (142/142 em 12/12/2026).
 - [ ] Rodar typecheck e build após o codegen.
-- [ ] Corrigir ou aceitar explicitamente os erros de lint preexistentes.
+- [x] Corrigir os erros e warnings de lint (`npm run lint` limpo em
+      12/12/2026).
 - [ ] Publicar funções Convex no deployment da beta.
 - [ ] Build do frontend com `npm run build` ou comando equivalente do hosting.
 - [ ] Publicar frontend e apontar `VITE_CONVEX_URL` para o deployment certo.
