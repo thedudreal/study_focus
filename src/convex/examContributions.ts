@@ -1,9 +1,9 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { action, mutation, query } from "./_generated/server";
+import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import type { DataModel, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
-import { api } from "./_generated/api";
+import { internal } from "./_generated/api";
 import { writeQuestionWithOptions } from "./adminQuestions";
 import { parseExamQuestions, parseAnswerKey, hashStatement } from "./lib/pdfExamParser";
 import { checkYear, assessFit } from "./lib/examFit";
@@ -129,7 +129,7 @@ export const register = mutation({
 // ============================================================
 
 /** Contexto lido pela action (ownership: dono OU admin). */
-export const getAnalysisContext = query({
+export const getAnalysisContext = internalQuery({
   args: { contributionId: v.id("examContributions") },
   handler: async (ctx, { contributionId }) => {
     const userId = await requireUserId(ctx);
@@ -148,7 +148,7 @@ export const getAnalysisContext = query({
 });
 
 /** Grava o resultado da triagem (chamada pela action, que não tem db). */
-export const saveAnalysis = mutation({
+export const saveAnalysis = internalMutation({
   args: {
     contributionId: v.id("examContributions"),
     outcome: v.union(v.literal("accepted"), v.literal("rejected")),
@@ -234,7 +234,7 @@ export const saveAnalysis = mutation({
   },
 });
 
-export const markAnalyzing = mutation({
+export const markAnalyzing = internalMutation({
   args: { contributionId: v.id("examContributions") },
   handler: async (ctx, { contributionId }) => {
     const doc = await ctx.db.get(contributionId);
@@ -247,7 +247,7 @@ export const markAnalyzing = mutation({
   },
 });
 
-export const markFailed = mutation({
+export const markFailed = internalMutation({
   args: { contributionId: v.id("examContributions"), error: v.string() },
   handler: async (ctx, { contributionId, error }) => {
     await ctx.db.patch(contributionId, {
@@ -267,11 +267,11 @@ export const markFailed = mutation({
 export const analyze = action({
   args: { contributionId: v.id("examContributions") },
   handler: async (ctx, { contributionId }) => {
-    const docCtx = await ctx.runQuery(api.examContributions.getAnalysisContext, {
+    const docCtx = await ctx.runQuery(internal.examContributions.getAnalysisContext, {
       contributionId,
     });
 
-    await ctx.runMutation(api.examContributions.markAnalyzing, {
+    await ctx.runMutation(internal.examContributions.markAnalyzing, {
       contributionId,
     });
 
@@ -282,7 +282,7 @@ export const analyze = action({
       blob = null;
     }
     if (!blob) {
-      await ctx.runMutation(api.examContributions.markFailed, {
+      await ctx.runMutation(internal.examContributions.markFailed, {
         contributionId,
         error: "Arquivo não encontrado no storage.",
       });
@@ -298,7 +298,7 @@ export const analyze = action({
       pages = result.text as string[];
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      await ctx.runMutation(api.examContributions.markFailed, {
+      await ctx.runMutation(internal.examContributions.markFailed, {
         contributionId,
         error: `Falha ao ler o PDF: ${msg}`,
       });
@@ -307,7 +307,7 @@ export const analyze = action({
 
     const totalChars = pages.reduce((acc, p) => acc + p.trim().length, 0);
     if (totalChars < 100) {
-      await ctx.runMutation(api.examContributions.markFailed, {
+      await ctx.runMutation(internal.examContributions.markFailed, {
         contributionId,
         error:
           "PDF sem texto selecionável (digitalizado). Envie uma versão com texto selecionável ou procure a versão digital oficial.",
@@ -319,7 +319,7 @@ export const analyze = action({
 
     const parsed = parseExamQuestions(pages);
     if (parsed.questions.length === 0) {
-      await ctx.runMutation(api.examContributions.markFailed, {
+      await ctx.runMutation(internal.examContributions.markFailed, {
         contributionId,
         error:
           "Nenhuma questão identificada — o texto existe mas o padrão “QUESTÃO N” com alternativas não foi encontrado.",
@@ -357,7 +357,7 @@ export const analyze = action({
       if (inFile) duplicateInFile += 1;
       seen.add(fingerprint);
       const inDb = !inFile
-        ? await ctx.runQuery(api.examPdfs.checkContentHash, {
+        ? await ctx.runQuery(internal.examPdfs.checkContentHash, {
             hash: fingerprint,
           })
         : false;
@@ -438,7 +438,7 @@ export const analyze = action({
       yearCheck,
     );
 
-    await ctx.runMutation(api.examContributions.saveAnalysis, {
+    await ctx.runMutation(internal.examContributions.saveAnalysis, {
       contributionId,
       outcome: fit.outcome,
       rejectionReasons: fit.rejectionReasons,

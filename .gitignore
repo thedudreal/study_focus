@@ -1,4 +1,10 @@
 .env.local
+.env
+.env.*
+!.env.example
+*.keys
+*env*.local.txt
 node_modules
 dist
 src/convex/_generated
+*.pdf

@@ -1,9 +1,9 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { action, mutation, query } from "./_generated/server";
+import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import type { DataModel, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { buildKeySearchQuery, keyLetterFromSnippet } from "./lib/examProfile";
 
 /**
@@ -121,7 +121,11 @@ export const retrySearch = mutation({
 export const runSearch = action({
   args: { searchId: v.id("answerKeySearches") },
   handler: async (ctx, { searchId }) => {
-    const doc = await ctx.runQuery(api.answerKeys.requireSearchForAction, {
+    const role = await ctx.runQuery(api.adminQuestions.getCurrentUserRole, {});
+    if (role !== "admin") {
+      throw new Error("Acesso restrito a administradores");
+    }
+    const doc = await ctx.runQuery(internal.answerKeys.requireSearchForAction, {
       searchId,
     });
     if (doc.status === "applied") {
@@ -129,14 +133,14 @@ export const runSearch = action({
     }
 
     const apiKey = process.env.EXA_API_KEY;
-    await ctx.runMutation(api.answerKeys.markSearchMeta, {
+    await ctx.runMutation(internal.answerKeys.markSearchMeta, {
       searchId,
       searchedAt: Date.now(),
       errorMessage: undefined,
     });
 
     if (!apiKey) {
-      await ctx.runMutation(api.answerKeys.markSearchFailed, {
+      await ctx.runMutation(internal.answerKeys.markSearchFailed, {
         searchId,
         error:
           "Configure EXA_API_KEY na guia de chaves/API keys para ativar a busca por gabaritos oficiais.",
@@ -161,7 +165,7 @@ export const runSearch = action({
     });
     if (!res.ok) {
       const detail = await res.text();
-      await ctx.runMutation(api.answerKeys.markSearchFailed, {
+      await ctx.runMutation(internal.answerKeys.markSearchFailed, {
         searchId,
         error: `Exa ${res.status}: ${detail.slice(0, 180)}`,
       });
@@ -196,13 +200,13 @@ export const runSearch = action({
     }
 
     if (candidates.length === 0) {
-      await ctx.runMutation(api.answerKeys.markSearchOutcome, {
+      await ctx.runMutation(internal.answerKeys.markSearchOutcome, {
         searchId,
         status: "not_found",
       });
       return { status: "not_found" as const, candidates: 0 };
     }
-    await ctx.runMutation(api.answerKeys.saveCandidates, {
+    await ctx.runMutation(internal.answerKeys.saveCandidates, {
       searchId,
       candidates: candidates.map((c) => ({
         letter: c.letter,
@@ -222,7 +226,7 @@ export const runSearch = action({
 
 // ---- helpers chamados via runQuery/runMutation pela action ----
 
-export const requireSearchForAction = query({
+export const requireSearchForAction = internalQuery({
   args: { searchId: v.id("answerKeySearches") },
   handler: async (ctx, { searchId }) => {
     const doc = await ctx.db.get(searchId);
@@ -235,7 +239,7 @@ export const requireSearchForAction = query({
   },
 });
 
-export const markSearchMeta = mutation({
+export const markSearchMeta = internalMutation({
   args: {
     searchId: v.id("answerKeySearches"),
     searchedAt: v.number(),
@@ -246,14 +250,14 @@ export const markSearchMeta = mutation({
   },
 });
 
-export const markSearchFailed = mutation({
+export const markSearchFailed = internalMutation({
   args: { searchId: v.id("answerKeySearches"), error: v.string() },
   handler: async (ctx, { searchId, error }) => {
     await ctx.db.patch(searchId, { status: "failed", errorMessage: error });
   },
 });
 
-export const markSearchOutcome = mutation({
+export const markSearchOutcome = internalMutation({
   args: { searchId: v.id("answerKeySearches"), status: v.string() },
   handler: async (ctx, { searchId, status }) => {
     const validatorOk = status === "not_found" || status === "searched";
@@ -262,7 +266,7 @@ export const markSearchOutcome = mutation({
   },
 });
 
-export const saveCandidates = mutation({
+export const saveCandidates = internalMutation({
   args: {
     searchId: v.id("answerKeySearches"),
     status: v.union(v.literal("searched"), v.literal("not_found")),

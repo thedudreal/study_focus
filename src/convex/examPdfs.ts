@@ -1,9 +1,9 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { action, mutation, query } from "./_generated/server";
+import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import type { DataModel, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { writeQuestionWithOptions } from "./adminQuestions";
 import {
   parseExamQuestions,
@@ -143,7 +143,7 @@ export const extractPdf = action({
       throw new Error("Acesso restrito a administradores");
     }
 
-    const pdfDoc = await ctx.runMutation(api.examPdfs.markProcessing, {
+    const pdfDoc = await ctx.runMutation(internal.examPdfs.markProcessing, {
       examPdfId,
     });
     const pdfRec = pdfDoc;
@@ -151,7 +151,7 @@ export const extractPdf = action({
     // Pega binário do File Storage.
     const blob = await ctx.storage.get(pdfRec.storageId);
     if (!blob) {
-      await ctx.runMutation(api.examPdfs.markFailed, {
+      await ctx.runMutation(internal.examPdfs.markFailed, {
         examPdfId,
         error: "Arquivo PDF não encontrado no storage.",
       });
@@ -171,7 +171,7 @@ export const extractPdf = action({
       const total = pages.reduce((acc, p) => acc + p.trim().length, 0);
       pdfType = total < 100 ? "needs_ocr" : "text";
     } catch (err) {
-      await ctx.runMutation(api.examPdfs.markFailed, {
+      await ctx.runMutation(internal.examPdfs.markFailed, {
         examPdfId,
         error: `Falha ao ler o PDF: ${err instanceof Error ? err.message : String(err)}`,
       });
@@ -179,7 +179,7 @@ export const extractPdf = action({
     }
 
     if (pdfType === "needs_ocr") {
-      await ctx.runMutation(api.examPdfs.markNeedsOcr, { examPdfId });
+      await ctx.runMutation(internal.examPdfs.markNeedsOcr, { examPdfId });
       throw new Error(
         "PDF sem texto selecionável (digitalizado). OCR manual necessário — o arquivo ficou marcado como needs_ocr.",
       );
@@ -188,7 +188,7 @@ export const extractPdf = action({
     // ---- Parse do caderno ----
     const parsed = parseExamQuestions(pages);
     if (parsed.questions.length === 0) {
-      await ctx.runMutation(api.examPdfs.markFailed, {
+      await ctx.runMutation(internal.examPdfs.markFailed, {
         examPdfId,
         error:
           "Nenhuma questão identificada. O PDF tem texto, mas o formato não é reconhecível (padrão 'QUESTÃO N'). Edite manualmente ou envie CSV.",
@@ -197,7 +197,7 @@ export const extractPdf = action({
     }
 
     // ---- Gabarito (opcional, outra tabela examPdfs no mesmo batch) ----
-    const batchSiblings = await ctx.runQuery(api.examPdfs.listByBatch, {
+    const batchSiblings = await ctx.runQuery(internal.examPdfs.listByBatch, {
       batchId: pdfRec.batchId,
     });
     const keyPdf = batchSiblings.find(
@@ -219,7 +219,7 @@ export const extractPdf = action({
             parsedQuestions = applyAnswerKey(parsedQuestions, key);
           }
           // gabarito parseado: grava no próprio doc do gabarito
-          await ctx.runMutation(api.examPdfs.patchAnswerKeyStatus, {
+          await ctx.runMutation(internal.examPdfs.patchAnswerKeyStatus, {
             answerKeyPdfId: keyPdf._id,
             extractedChars: keyText.length,
           });
@@ -235,6 +235,7 @@ export const extractPdf = action({
       statement: string;
       alternatives: { letter: string; text: string }[];
       correctLetter?: string;
+      keySource?: "official" | "in_document" | "provisional";
       startPage: number;
       contentHash: string;
       needsReview: boolean;
@@ -254,15 +255,15 @@ export const extractPdf = action({
       }
       seen.add(fingerprint);
       const inDb = !inFile
-        ? await ctx.runQuery(api.examPdfs.checkContentHash, { hash: fingerprint })
+        ? await ctx.runQuery(internal.examPdfs.checkContentHash, { hash: fingerprint })
         : false;
       if (inDb) countInDb += 1;
       staged.push({
         number: q.number,
         statement: q.statement,
         alternatives: q.alternatives,
-        // gabarito associado na etapa applyAnswerKey →vem em needsReview/
-        // reviewReasons; a letra correta chega via revisão manual quando ausente
+        correctLetter: q.correctLetter,
+        keySource: q.keySource,
         startPage: q.startPage,
         contentHash: fingerprint,
         needsReview: q.needsReview || inDb || inFile,
@@ -276,7 +277,7 @@ export const extractPdf = action({
       });
     }
 
-    await ctx.runMutation(api.examPdfs.saveExtracted, {
+    await ctx.runMutation(internal.examPdfs.saveExtracted, {
       examPdfId,
       pdfType,
       pageCount: pages.length,
@@ -285,9 +286,7 @@ export const extractPdf = action({
     });
 
     const ready = staged.filter(
-      (q) => !q.needsReview && q.correctLetter === undefined
-        ? false
-        : !q.needsReview,
+      (q) => !q.needsReview && q.correctLetter !== undefined,
     ).length;
 
     return {
@@ -304,7 +303,7 @@ export const extractPdf = action({
 // 3. MUTAÇÕES DE STATUS (chamadas pela action)
 // ============================================================
 
-export const markProcessing = mutation({
+export const markProcessing = internalMutation({
   args: { examPdfId: v.id("examPdfs") },
   handler: async (ctx, { examPdfId }) => {
     await ctx.db.patch(examPdfId, { status: "processing" });
@@ -315,7 +314,7 @@ export const markProcessing = mutation({
 });
 
 /** Status do doc de gabarito após parse na action (action não tem db). */
-export const patchAnswerKeyStatus = mutation({
+export const patchAnswerKeyStatus = internalMutation({
   args: {
     answerKeyPdfId: v.id("examPdfs"),
     extractedChars: v.number(),
@@ -329,7 +328,7 @@ export const patchAnswerKeyStatus = mutation({
   },
 });
 
-export const markNeedsOcr = mutation({
+export const markNeedsOcr = internalMutation({
   args: { examPdfId: v.id("examPdfs") },
   handler: async (ctx, { examPdfId }) => {
     await ctx.db.patch(examPdfId, {
@@ -340,7 +339,7 @@ export const markNeedsOcr = mutation({
   },
 });
 
-export const markFailed = mutation({
+export const markFailed = internalMutation({
   args: { examPdfId: v.id("examPdfs"), error: v.string() },
   handler: async (ctx, { examPdfId, error }) => {
     await ctx.db.patch(examPdfId, {
@@ -355,6 +354,7 @@ export const markFailed = mutation({
 export const resetForRetry = mutation({
   args: { examPdfId: v.id("examPdfs") },
   handler: async (ctx, { examPdfId }) => {
+    await requireAdminId(ctx);
     await ctx.db.patch(examPdfId, {
       status: "uploaded",
       errorMessage: undefined,
@@ -402,6 +402,16 @@ export const publishParsedQuestion = mutation({
       );
     }
 
+    const correctLetter = item.correctLetter?.trim().toUpperCase();
+    if (
+      !correctLetter ||
+      !item.alternatives.some((a) => a.letter.trim().toUpperCase() === correctLetter)
+    ) {
+      throw new Error(
+        "Gabarito ausente ou inválido — associe uma letra válida antes de enviar para revisão.",
+      );
+    }
+
     // Direito de uso: pendência de licença não publica nada.
     if (doc.licenseStatus !== "authorized") {
       throw new Error(
@@ -413,7 +423,7 @@ export const publishParsedQuestion = mutation({
     const questionId = await writeQuestionWithOptions(ctx, null, {
       statement: item.statement,
       alternatives: item.alternatives,
-      correctLetter: item.correctLetter ?? "?",
+      correctLetter,
       explanation: undefined,
       subjectId,
       topicId,
@@ -428,6 +438,7 @@ export const publishParsedQuestion = mutation({
       imageUrl: undefined,
       status: "review",
       contentHash: item.contentHash,
+      keySource: item.keySource ?? "provisional",
     });
 
     await ctx.db.patch(examPdfId, {
@@ -453,7 +464,7 @@ export const publishParsedQuestion = mutation({
 // ============================================================
 
 /** Grava o resultado da extração no doc examPdfs (stage PRÉ-banco). */
-export const saveExtracted = mutation({
+export const saveExtracted = internalMutation({
   args: {
     examPdfId: v.id("examPdfs"),
     pdfType: v.union(v.literal("text"), v.literal("needs_ocr")),
@@ -465,6 +476,13 @@ export const saveExtracted = mutation({
         statement: v.string(),
         alternatives: v.array(v.object({ letter: v.string(), text: v.string() })),
         correctLetter: v.optional(v.string()),
+        keySource: v.optional(
+          v.union(
+            v.literal("in_document"),
+            v.literal("provisional"),
+            v.literal("official"),
+          ),
+        ),
         startPage: v.number(),
         contentHash: v.string(),
         needsReview: v.boolean(),
@@ -490,10 +508,9 @@ export const saveExtracted = mutation({
 // 5. QUERIES PARA A UI
 // ============================================================
 
-export const listByBatch = query({
+export const listByBatch = internalQuery({
   args: { batchId: v.string() },
   handler: async (ctx, { batchId }) => {
-    await requireAdminId(ctx);
     const docs = await ctx.db
       .query("examPdfs")
       .withIndex("by_batch", (q) => q.eq("batchId", batchId))
@@ -514,7 +531,7 @@ export const listByBatch = query({
   },
 });
 
-export const checkContentHash = query({
+export const checkContentHash = internalQuery({
   args: { hash: v.string() },
   handler: async (ctx, { hash }) => {
     const found = await ctx.db

@@ -264,6 +264,13 @@ export const examPdfs = defineTable({
         statement: v.string(),
         alternatives: v.array(v.object({ letter: v.string(), text: v.string() })),
         correctLetter: v.optional(v.string()),
+        keySource: v.optional(
+          v.union(
+            v.literal("in_document"),
+            v.literal("provisional"),
+            v.literal("official"),
+          ),
+        ),
         startPage: v.number(),
         contentHash: v.string(),
         needsReview: v.boolean(),
