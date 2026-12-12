@@ -122,7 +122,7 @@ Projeto Convex da beta: `study-focus-beta`. A Vercel hospeda o frontend e o
 build publica o backend Convex junto, usando `vercel.json` versionado:
 
 ```text
-npx convex deploy --cmd 'npm run build' --cmd-url-env-var-name VITE_CONVEX_URL
+npx convex deploy --cmd 'npx convex codegen && npm run build' --cmd-url-env-var-name VITE_CONVEX_URL
 ```
 
 Não há URL de beta confirmada neste repositório. Não inventar deploy nem
