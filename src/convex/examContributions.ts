@@ -1,4 +1,5 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { requireAdminUser, requireBetaUserId } from "./access";
+import { isAdmin } from "./lib/betaAccess";
 import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import type { DataModel, Id } from "./_generated/dataModel";
@@ -31,26 +32,20 @@ const MAX_PDF_BYTES = 20 * 1024 * 1024; // 20 MB
 async function requireUserId(
   ctx: GenericMutationCtx<DataModel> | GenericQueryCtx<DataModel>,
 ): Promise<Id<"users">> {
-  const userId = await getAuthUserId(ctx as never);
-  if (userId === null) throw new Error("Não autenticado");
-  return userId;
+  return await requireBetaUserId(ctx);
 }
 
 async function requireAdmin(
   ctx: GenericMutationCtx<DataModel> | GenericQueryCtx<DataModel>,
 ): Promise<void> {
-  const userId = await requireUserId(ctx);
-  const user = await ctx.db.get(userId);
-  if (user?.role !== "admin") {
-    throw new Error("Acesso restrito a administradores");
-  }
+  await requireAdminUser(ctx);
 }
 
 // ============================================================
-// 1. SUBMISSÃO (usuário autenticado)
+// 1. SUBMISSÃO (usuário aprovado na beta)
 // ============================================================
 
-/** URL de upload direto ao File Storage — qualquer usuário autenticado. */
+/** URL de upload direto ao File Storage — usuário aprovado na beta. */
 export const generateUploadUrl = mutation({
   args: {},
   handler: async (ctx) => {
@@ -136,7 +131,7 @@ export const getAnalysisContext = internalQuery({
     const doc = await ctx.db.get(contributionId);
     if (!doc) throw new Error("Contribuição não encontrada.");
     const user = await ctx.db.get(userId);
-    if (doc.userId !== userId && user?.role !== "admin") {
+    if (doc.userId !== userId && !isAdmin(user)) {
       throw new Error("Você só pode analisar suas próprias contribuições.");
     }
     return {

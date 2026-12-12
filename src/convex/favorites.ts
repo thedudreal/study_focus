@@ -1,4 +1,4 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { requireBetaUserId } from "./access";
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 
@@ -11,8 +11,7 @@ import { v } from "convex/values";
 export const toggleFavorite = mutation({
   args: { questionId: v.id("questions") },
   handler: async (ctx, { questionId }) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) throw new Error("Não autenticado");
+    const userId = await requireBetaUserId(ctx);
 
     const existing = await ctx.db
       .query("favorites")
@@ -38,8 +37,7 @@ export const toggleFavorite = mutation({
 export const listFavorites = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) return [];
+    const userId = await requireBetaUserId(ctx);
 
     const favorites = await ctx.db
       .query("favorites")
@@ -71,8 +69,7 @@ export const listFavorites = query({
 export const isFavorite = query({
   args: { questionId: v.id("questions") },
   handler: async (ctx, { questionId }) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) return false;
+    const userId = await requireBetaUserId(ctx);
     const existing = await ctx.db
       .query("favorites")
       .withIndex("by_user_question", (q) =>
@@ -86,8 +83,7 @@ export const isFavorite = query({
 export const countFavorites = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) return 0;
+    const userId = await requireBetaUserId(ctx);
     const favorites = await ctx.db
       .query("favorites")
       .withIndex("by_user", (q) => q.eq("userId", userId))

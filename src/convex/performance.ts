@@ -1,4 +1,4 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { requireBetaUserId } from "./access";
 import { query } from "./_generated/server";
 import { v } from "convex/values";
 
@@ -14,8 +14,7 @@ const RECENT_DAYS_MS = 30 * 86_400_000;
 export const getOverview = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) return null;
+    const userId = await requireBetaUserId(ctx);
 
     const stats = await ctx.db
       .query("userStats")
@@ -82,8 +81,7 @@ export const getOverview = query({
 export const getSubjectBreakdown = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) return [];
+    const userId = await requireBetaUserId(ctx);
 
     const attempts = await ctx.db
       .query("questionAttempts")

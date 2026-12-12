@@ -8,14 +8,9 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import {
-  InputOTP,
-  InputOTPGroup,
-  InputOTPSlot,
-} from "@/components/ui/input-otp";
-
+import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
-import { ArrowRight, Loader2, Mail, UserRound } from "lucide-react";
+import { ArrowRight, Loader2, Lock, Mail, UserRound } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
@@ -23,14 +18,32 @@ interface AuthProps {
   redirectAfterAuth?: string;
 }
 
-function resolveRedirectAfterAuth(
-  returnTo: string | null,
-  fallback = "/app",
-) {
+type Mode = "signIn" | "signUp";
+
+function resolveRedirectAfterAuth(returnTo: string | null, fallback = "/app") {
   if (returnTo?.startsWith("/") && !returnTo.startsWith("//")) {
     return returnTo;
   }
   return fallback;
+}
+
+function friendlyAuthError(error: unknown, mode: Mode): string {
+  const message = error instanceof Error ? error.message : "";
+  if (/invalid credentials/i.test(message)) {
+    return "E-mail ou senha incorretos.";
+  }
+  if (/already exists|account.*exists|duplicate/i.test(message)) {
+    return "Já existe uma conta com este e-mail. Entre com sua senha.";
+  }
+  if (/password/i.test(message) && /8|short|length/i.test(message)) {
+    return "A senha precisa ter pelo menos 8 caracteres.";
+  }
+  if (/e-mail válido|email/i.test(message) && /valid|válido/i.test(message)) {
+    return "Informe um e-mail válido.";
+  }
+  return mode === "signUp"
+    ? "Não foi possível criar sua conta. Confira os dados e tente novamente."
+    : "Não foi possível entrar. Confira os dados e tente novamente.";
 }
 
 function Auth({ redirectAfterAuth }: AuthProps = {}) {
@@ -41,8 +54,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     searchParams.get("returnTo"),
     redirectAfterAuth,
   );
-  const [step, setStep] = useState<"signIn" | { email: string }>("signIn");
-  const [otp, setOtp] = useState("");
+  const [mode, setMode] = useState<Mode>("signIn");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,227 +64,172 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
   }, [authLoading, isAuthenticated, navigate, redirect]);
 
-  const handleEmailSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const email = String(formData.get("email") ?? "").trim().toLowerCase();
+    const password = String(formData.get("password") ?? "");
+    const name = String(formData.get("name") ?? "").trim();
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError("Informe um e-mail válido.");
+      return;
+    }
+    if (password.length < 8) {
+      setError("A senha precisa ter pelo menos 8 caracteres.");
+      return;
+    }
+    if (mode === "signUp" && name.length < 2) {
+      setError("Informe seu nome para o administrador reconhecer seu cadastro.");
+      return;
+    }
+
     setIsLoading(true);
     setError(null);
     try {
-      const formData = new FormData(event.currentTarget);
-      await signIn("email-otp", formData);
-      setStep({ email: formData.get("email") as string });
-      setIsLoading(false);
-    } catch (error) {
-      console.error("Email sign-in error:", error);
-      setError(
-        error instanceof Error
-          ? error.message
-          : "Não foi possível enviar o código. Tente novamente.",
-      );
+      const params = new FormData();
+      params.set("email", email);
+      params.set("password", password);
+      params.set("flow", mode);
+      if (mode === "signUp") params.set("name", name);
+      await signIn("password", params);
+      navigate(redirect);
+    } catch (submitError) {
+      console.error("Password sign-in error:", submitError);
+      setError(friendlyAuthError(submitError, mode));
       setIsLoading(false);
     }
   };
 
-  const handleOtpSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setIsLoading(true);
+  const switchMode = (nextMode: Mode) => {
+    setMode(nextMode);
     setError(null);
-    try {
-      const formData = new FormData(event.currentTarget);
-      await signIn("email-otp", formData);
-      navigate(redirect);
-    } catch (error) {
-      console.error("OTP verification error:", error);
-      setError("O código informado está incorreto.");
-      setIsLoading(false);
-      setOtp("");
-    }
-  };
-
-  const handleGuestLogin = async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      await signIn("anonymous");
-      navigate(redirect);
-    } catch (error) {
-      console.error("Guest login error:", error);
-      setError(
-        `Não foi possível entrar como visitante: ${
-          error instanceof Error ? error.message : "erro desconhecido"
-        }`,
-      );
-      setIsLoading(false);
-    }
   };
 
   return (
     <div className="relative z-10 flex min-h-screen flex-col">
       <div className="flex flex-1 items-center justify-center px-4 py-12">
         <div className="w-full max-w-md">
-          <Link
-            to="/"
-            className="mb-8 flex items-center justify-center gap-2"
-          >
+          <Link to="/" className="mb-8 flex items-center justify-center gap-2">
             <span className="flex size-7 items-center justify-center rounded bg-primary font-mono-tech text-xs font-bold text-primary-foreground">
               SF
             </span>
-            <span className="font-mono-tech text-base font-semibold">StudyFocus</span>
+            <span className="font-mono-tech text-base font-semibold">
+              StudyFocus
+            </span>
           </Link>
 
           <Card className="border-border shadow-lg">
-            {step === "signIn" ? (
-              <>
-                <CardHeader className="text-center">
-                  <CardTitle className="text-2xl">Entrar na plataforma</CardTitle>
-                  <CardDescription>
-                    Informe seu e-mail para entrar ou criar sua conta
-                  </CardDescription>
-                </CardHeader>
-                <form onSubmit={handleEmailSubmit}>
-                  <CardContent>
-                    <div className="relative flex items-center gap-2">
-                      <div className="relative flex-1">
-                        <Mail className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                        <Input
-                          name="email"
-                          placeholder="seu@email.com"
-                          type="email"
-                          className="pl-9"
-                          disabled={isLoading}
-                          required
-                        />
-                      </div>
-                      <Button
-                        type="submit"
-                        variant="outline"
-                        size="icon"
-                        disabled={isLoading}
-                      >
-                        {isLoading ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <ArrowRight className="h-4 w-4" />
-                        )}
-                      </Button>
-                    </div>
-                    {error && (
-                      <p className="mt-2 text-sm text-destructive">{error}</p>
-                    )}
+            <CardHeader className="text-center">
+              <CardTitle className="text-2xl">
+                {mode === "signIn" ? "Entrar na beta" : "Criar conta na beta"}
+              </CardTitle>
+              <CardDescription>
+                {mode === "signIn"
+                  ? "Use seu e-mail e senha aprovados para a beta fechada."
+                  : "Crie sua conta. O acesso às questões só é liberado depois da aprovação do administrador."}
+              </CardDescription>
+            </CardHeader>
 
-                    <div className="mt-5">
-                      <div className="relative">
-                        <div className="absolute inset-0 flex items-center">
-                          <span className="w-full border-t" />
-                        </div>
-                        <div className="relative flex justify-center text-xs uppercase">
-                          <span className="bg-card px-2 text-muted-foreground">
-                            ou
-                          </span>
-                        </div>
-                      </div>
-
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="mt-4 w-full"
-                        onClick={handleGuestLogin}
+            <form onSubmit={handleSubmit}>
+              <CardContent className="space-y-4">
+                {mode === "signUp" && (
+                  <div className="space-y-2">
+                    <Label htmlFor="name">Nome</Label>
+                    <div className="relative">
+                      <UserRound className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        id="name"
+                        name="name"
+                        placeholder="Seu nome"
+                        autoComplete="name"
+                        className="pl-9"
                         disabled={isLoading}
-                      >
-                        <UserRound className="mr-2 h-4 w-4" />
-                        Continuar como visitante
-                      </Button>
-                      <p className="mt-2 text-center font-mono-tech text-[11px] text-muted-foreground">
-                        ideal para experimentar sem cadastro
-                      </p>
+                        required
+                      />
                     </div>
-                  </CardContent>
-                </form>
-              </>
-            ) : (
-              <>
-                <CardHeader className="mt-4 text-center">
-                  <CardTitle>Confira seu e-mail</CardTitle>
-                  <CardDescription>
-                    Enviamos um código de 6 dígitos para {step.email}
-                  </CardDescription>
-                </CardHeader>
-                <form onSubmit={handleOtpSubmit}>
-                  <CardContent className="pb-4">
-                    <input type="hidden" name="email" value={step.email} />
-                    <input type="hidden" name="code" value={otp} />
+                  </div>
+                )}
 
-                    <div className="flex justify-center">
-                      <InputOTP
-                        value={otp}
-                        onChange={setOtp}
-                        maxLength={6}
-                        disabled={isLoading}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && otp.length === 6 && !isLoading) {
-                            const form = (e.target as HTMLElement).closest("form");
-                            if (form) {
-                              form.requestSubmit();
-                            }
-                          }
-                        }}
-                      >
-                        <InputOTPGroup>
-                          {Array.from({ length: 6 }).map((_, index) => (
-                            <InputOTPSlot key={index} index={index} />
-                          ))}
-                        </InputOTPGroup>
-                      </InputOTP>
-                    </div>
-                    {error && (
-                      <p className="mt-2 text-center text-sm text-destructive">
-                        {error}
-                      </p>
-                    )}
-                    <p className="mt-4 text-center text-sm text-muted-foreground">
-                      Não recebeu o código?{" "}
-                      <Button
-                        variant="link"
-                        className="h-auto p-0"
-                        onClick={() => setStep("signIn")}
-                      >
-                        Enviar novamente
-                      </Button>
-                    </p>
-                  </CardContent>
-                  <CardFooter className="flex-col gap-2">
-                    <Button
-                      type="submit"
-                      className="w-full"
-                      disabled={isLoading || otp.length !== 6}
-                    >
-                      {isLoading ? (
-                        <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          Verificando…
-                        </>
-                      ) : (
-                        <>
-                          Verificar código
-                          <ArrowRight className="ml-2 h-4 w-4" />
-                        </>
-                      )}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => setStep("signIn")}
+                <div className="space-y-2">
+                  <Label htmlFor="email">E-mail</Label>
+                  <div className="relative">
+                    <Mail className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      id="email"
+                      name="email"
+                      placeholder="seu@email.com"
+                      type="email"
+                      autoComplete="email"
+                      className="pl-9"
                       disabled={isLoading}
-                      className="w-full"
-                    >
-                      Usar outro e-mail
-                    </Button>
-                  </CardFooter>
-                </form>
-              </>
-            )}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="password">Senha</Label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      id="password"
+                      name="password"
+                      placeholder="Mínimo de 8 caracteres"
+                      type="password"
+                      autoComplete={
+                        mode === "signUp" ? "new-password" : "current-password"
+                      }
+                      className="pl-9"
+                      disabled={isLoading}
+                      minLength={8}
+                      required
+                    />
+                  </div>
+                </div>
+
+                {error && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {error}
+                  </p>
+                )}
+              </CardContent>
+
+              <CardFooter className="flex-col gap-3">
+                <Button type="submit" className="w-full" disabled={isLoading}>
+                  {isLoading ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      {mode === "signUp" ? "Criando conta…" : "Entrando…"}
+                    </>
+                  ) : (
+                    <>
+                      {mode === "signUp" ? "Criar conta" : "Entrar"}
+                      <ArrowRight className="ml-2 h-4 w-4" />
+                    </>
+                  )}
+                </Button>
+
+                <p className="text-center text-sm text-muted-foreground">
+                  {mode === "signIn" ? "Ainda não tem conta?" : "Já tem conta?"}{" "}
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto p-0"
+                    disabled={isLoading}
+                    onClick={() =>
+                      switchMode(mode === "signIn" ? "signUp" : "signIn")
+                    }
+                  >
+                    {mode === "signIn" ? "Criar conta" : "Entrar"}
+                  </Button>
+                </p>
+              </CardFooter>
+            </form>
 
             <div className="rounded-b-lg border-t bg-secondary/50 px-6 py-4 text-center text-xs text-muted-foreground">
-              Ao continuar você concorda em usar a plataforma para estudo.{" "}
+              Beta fechada para convidados. Cadastro não significa acesso
+              automático.{" "}
               <Link to="/" className="underline hover:text-foreground">
                 Voltar ao início
               </Link>

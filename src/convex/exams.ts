@@ -1,4 +1,5 @@
 import { query } from "./_generated/server";
+import { requireBetaUser } from "./access";
 import { v } from "convex/values";
 
 /**
@@ -8,6 +9,7 @@ import { v } from "convex/values";
 export const listExams = query({
   args: {},
   handler: async (ctx) => {
+    await requireBetaUser(ctx);
     const exams = await ctx.db
       .query("exams")
       .withIndex("by_status", (q) => q.eq("status", "active"))
@@ -56,6 +58,7 @@ export const listExams = query({
 export const getExam = query({
   args: { examId: v.id("exams") },
   handler: async (ctx, { examId }) => {
+    await requireBetaUser(ctx);
     const exam = await ctx.db.get(examId);
     if (!exam) return null;
 
@@ -89,6 +92,7 @@ export const getExam = query({
 export const listEditions = query({
   args: {},
   handler: async (ctx) => {
+    await requireBetaUser(ctx);
     const editions = await ctx.db.query("examEditions").collect();
     const exams = await ctx.db.query("exams").collect();
     const examById = new Map(exams.map((e) => [e._id, e]));

@@ -1,4 +1,4 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { requireBetaUserId } from "./access";
 import { query, mutation } from "./_generated/server";
 import type { GenericQueryCtx, GenericMutationCtx } from "convex/server";
 import { v } from "convex/values";
@@ -43,10 +43,9 @@ async function getOwnedSession(
   ctx: GenericQueryCtx<DataModel> | GenericMutationCtx<DataModel>,
   sessionId: Id<"studySessions">,
 ): Promise<Doc<"studySessions"> | null> {
+  const userId = await requireBetaUserId(ctx);
   const session = await ctx.db.get(sessionId);
   if (!session) return null;
-  const userId = await getAuthUserId(ctx as never);
-  if (userId === null) throw new Error("Não autenticado");
   return session.userId === userId ? session : null;
 }
 
@@ -188,8 +187,7 @@ export const createSession = mutation({
     seed: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) throw new Error("Não autenticado");
+    const userId = await requireBetaUserId(ctx);
 
     const config = resolveSessionConfig({
       type: args.type,
@@ -352,8 +350,7 @@ export const previewSelection = query({
     requested: v.number(),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) throw new Error("Não autenticado");
+    await requireBetaUserId(ctx);
     const available = await countAvailableQuestions(ctx, {
       examId: args.examId,
       editionId: args.editionId,
@@ -399,8 +396,8 @@ export const getSessionState = query({
 
     let isFavorite = false;
     if (group?.question) {
-      const userId = await getAuthUserId(ctx);
-      if (userId !== null) {
+      const userId = session.userId;
+      {
         const fav = await ctx.db
           .query("favorites")
           .withIndex("by_user_question", (q) =>
@@ -1088,8 +1085,7 @@ export const getResultQuestions = query({
 export const listHistory = query({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, { limit }) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) return [];
+    const userId = await requireBetaUserId(ctx);
     const max = Math.min(Math.max(1, limit ?? 20), 100);
 
     const sessions = await ctx.db
@@ -1138,8 +1134,7 @@ export const listHistory = query({
 export const getActiveSession = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) return null;
+    const userId = await requireBetaUserId(ctx);
     const rows = await ctx.db
       .query("studySessions")
       .withIndex("by_user_status", (q) => q.eq("userId", userId))

@@ -1,4 +1,4 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { requireBetaUserId } from "./access";
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 
@@ -11,8 +11,7 @@ import { v } from "convex/values";
 export const listErrors = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) return [];
+    const userId = await requireBetaUserId(ctx);
 
     const errors = await ctx.db
       .query("errorBook")
@@ -47,8 +46,7 @@ export const listErrors = query({
 export const countErrors = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) return 0;
+    const userId = await requireBetaUserId(ctx);
     const errors = await ctx.db
       .query("errorBook")
       .withIndex("by_user_active", (q) =>
@@ -63,8 +61,7 @@ export const countErrors = query({
 export const markResolved = mutation({
   args: { errorId: v.id("errorBook") },
   handler: async (ctx, { errorId }) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) throw new Error("Não autenticado");
+    const userId = await requireBetaUserId(ctx);
     const err = await ctx.db.get(errorId);
     if (!err || err.userId !== userId) throw new Error("Registro não encontrado");
     await ctx.db.patch(errorId, { resolved: true });

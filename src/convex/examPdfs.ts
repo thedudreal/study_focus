@@ -1,4 +1,4 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { requireAdminUserId } from "./access";
 import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import type { DataModel, Id } from "./_generated/dataModel";
@@ -24,13 +24,7 @@ const MAX_PDF_BYTES = 20 * 1024 * 1024; // 20 MB
 async function requireAdminId(
   ctx: GenericMutationCtx<DataModel> | GenericQueryCtx<DataModel>,
 ): Promise<Id<"users">> {
-  const userId = await getAuthUserId(ctx as never);
-  if (userId === null) throw new Error("Não autenticado");
-  const user = await ctx.db.get(userId);
-  if (user?.role !== "admin") {
-    throw new Error("Acesso restrito a administradores");
-  }
-  return userId;
+  return await requireAdminUserId(ctx);
 }
 
 // ============================================================

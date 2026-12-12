@@ -1,12 +1,10 @@
-import '@vly-ai/integrations';
 import { Toaster } from "@/components/ui/sonner";
 import { RequireAuth } from "@/components/RequireAuth";
 import { AppShell } from "@/components/AppShell";
-import { VlyToolbar } from "../vly-toolbar-readonly.tsx";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { ConvexReactClient } from "convex/react";
-import React, { StrictMode, useEffect, lazy, Suspense } from "react";
-import { BrowserRouter, Route, Routes, useLocation } from "react-router";
+import React, { StrictMode, lazy, Suspense } from "react";
+import { BrowserRouter, Route, Routes } from "react-router";
 
 // Lazy load route components for better code splitting
 const Landing = lazy(() => import("./pages/Landing.tsx"));
@@ -30,6 +28,7 @@ const AdminImport = lazy(() => import("./pages/admin/AdminImport.tsx"));
 const AdminExamImport = lazy(() => import("./pages/admin/AdminExamImport.tsx"));
 const AdminContributions = lazy(() => import("./pages/admin/AdminContributions.tsx"));
 const AdminAnswerKeys = lazy(() => import("./pages/admin/AdminAnswerKeys.tsx"));
+const AdminUsers = lazy(() => import("./pages/admin/AdminUsers.tsx"));
 const ContributeExam = lazy(() => import("./pages/ContributeExam.tsx"));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
 
@@ -42,9 +41,8 @@ function RouteLoading() {
   );
 }
 
-/** Silent error boundary — if VlyToolbar crashes it renders nothing instead of
- *  crashing the whole app (e.g. hook errors in the browser runtime). */
-class ToolbarErrorBoundary extends React.Component<
+/** Evita tela branca em erro de runtime, sem expor stack ao usuário. */
+class RootErrorBoundary extends React.Component<
   { children: React.ReactNode },
   { hasError: boolean }
 > {
@@ -52,44 +50,18 @@ class ToolbarErrorBoundary extends React.Component<
   static getDerivedStateFromError() {
     return { hasError: true };
   }
-  componentDidCatch(err: Error) {
-    console.warn("[VlyToolbar] Caught error, toolbar disabled:", err.message);
-  }
-  render() {
-    return this.state.hasError ? null : this.props.children;
-  }
-}
-
-/** Hard guard so runtime errors never leave the preview as a blank page. */
-class RootErrorBoundary extends React.Component<
-  { children: React.ReactNode },
-  { hasError: boolean; message: string; stack: string }
-> {
-  state = { hasError: false, message: "", stack: "" };
-  static getDerivedStateFromError(error: Error) {
-    return {
-      hasError: true,
-      message: error.message || "Unknown runtime error",
-      stack: error.stack || "",
-    };
-  }
-  componentDidCatch(err: Error) {
-    console.error("[Preview] Root crash:", err);
+  componentDidCatch(error: Error) {
+    console.error("[StudyFocus] Erro de runtime:", error.message);
   }
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-background text-foreground p-6">
-          <div className="max-w-lg text-center">
-            <p className="text-sm font-semibold">Preview runtime error</p>
-            <p className="mt-2 text-xs text-muted-foreground break-words">
-              {this.state.message}
+        <div className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
+          <div className="max-w-md text-center">
+            <p className="text-base font-semibold">Algo deu errado ao carregar a beta.</p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Recarregue a página. Se continuar, avise o administrador.
             </p>
-            {this.state.stack && (
-              <pre className="mt-3 text-left text-[10px] leading-4 text-muted-foreground/80 max-h-40 overflow-auto rounded border border-border/60 p-2">
-                {this.state.stack}
-              </pre>
-            )}
           </div>
         </div>
       );
@@ -99,29 +71,6 @@ class RootErrorBoundary extends React.Component<
 }
 
 const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string);
-
-function RouteSyncer() {
-  const location = useLocation();
-  useEffect(() => {
-    window.parent.postMessage(
-      { type: "iframe-route-change", path: location.pathname },
-      "*",
-    );
-  }, [location.pathname]);
-
-  useEffect(() => {
-    function handleMessage(event: MessageEvent) {
-      if (event.data?.type === "navigate") {
-        if (event.data.direction === "back") window.history.back();
-        if (event.data.direction === "forward") window.history.forward();
-      }
-    }
-    window.addEventListener("message", handleMessage);
-    return () => window.removeEventListener("message", handleMessage);
-  }, []);
-
-  return null;
-}
 
 /** Wrapper: rota autenticada dentro do shell StudyFocus */
 function Protected({ children }: { children: React.ReactNode }) {
@@ -136,12 +85,8 @@ export default function App() {
   return (
   <StrictMode>
     <RootErrorBoundary>
-      <ToolbarErrorBoundary>
-        <VlyToolbar />
-      </ToolbarErrorBoundary>
       <ConvexAuthProvider client={convex}>
         <BrowserRouter>
-          <RouteSyncer />
           <Suspense fallback={<RouteLoading />}>
             <Routes>
               <Route path="/" element={<Landing />} />
@@ -209,6 +154,16 @@ export default function App() {
                   <Protected>
                     <AdminLayout>
                       <AdminAnswerKeys />
+                    </AdminLayout>
+                  </Protected>
+                }
+              />
+              <Route
+                path="/app/admin/users"
+                element={
+                  <Protected>
+                    <AdminLayout>
+                      <AdminUsers />
                     </AdminLayout>
                   </Protected>
                 }

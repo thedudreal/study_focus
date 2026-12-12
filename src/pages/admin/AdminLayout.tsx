@@ -8,6 +8,7 @@ const ADMIN_TABS = [
   { to: "/app/admin/import-exams", label: "Importar provas", end: false },
   { to: "/app/admin/contributions", label: "Contribuições", end: false },
   { to: "/app/admin/answer-keys", label: "Gabaritos", end: false },
+  { to: "/app/admin/users", label: "Usuários da beta", end: false },
 ];
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
@@ -25,7 +26,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             Banco de questões
           </h1>
         </div>
-        <nav className="flex items-center gap-1">
+        <nav className="flex flex-wrap items-center gap-1">
           {ADMIN_TABS.map((tab) => {
             const active = tab.end
               ? location.pathname === tab.to

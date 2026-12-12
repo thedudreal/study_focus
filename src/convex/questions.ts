@@ -1,25 +1,20 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { query, mutation } from "./_generated/server";
 import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import type { DataModel } from "./_generated/dataModel";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
+import { requireAdminUser, requireBetaUserId } from "./access";
 
 /**
  * QUESTÕES
- * O catálogo é visível para usuários autenticados; apenas questões publicadas
+ * O catálogo é visível somente para usuários aprovados na beta; apenas questões publicadas
  * são expostas. Mutations administrativas exigem role "admin".
  */
 
 async function requireAdmin(
   ctx: GenericMutationCtx<DataModel> | GenericQueryCtx<DataModel>,
 ): Promise<void> {
-  const userId = await getAuthUserId(ctx as never);
-  if (userId === null) throw new Error("Não autenticado");
-  const user = await ctx.db.get(userId);
-  if (user?.role !== "admin") {
-    throw new Error("Acesso restrito a administradores");
-  }
+  await requireAdminUser(ctx);
 }
 
 /** Resultado enriquecido de questão com nomes de taxonomia e vídeo. */
@@ -56,8 +51,7 @@ export const searchQuestions = query({
     }),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) throw new Error("Não autenticado");
+    await requireBetaUserId(ctx);
 
     const term = args.term?.trim().toLowerCase() ?? "";
     let rows;
@@ -129,8 +123,7 @@ export const getQuestion = query({
     questionId: v.id("questions"),
   },
   handler: async (ctx, { questionId }) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) throw new Error("Não autenticado");
+    await requireBetaUserId(ctx);
 
     const q = await ctx.db.get(questionId);
     if (!q || q.status !== "published") return null;

@@ -1,4 +1,4 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { requireAdminUserId } from "./access";
 import { action, mutation, query } from "./_generated/server";
 import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import type { DataModel, Id, Doc } from "./_generated/dataModel";
@@ -20,13 +20,7 @@ import { normalizeDifficulty } from "./lib/questionValidation";
 async function requireAdminId(
   ctx: GenericMutationCtx<DataModel> | GenericQueryCtx<DataModel>,
 ): Promise<Id<"users">> {
-  const userId = await getAuthUserId(ctx as never);
-  if (userId === null) throw new Error("Não autenticado");
-  const user = await ctx.db.get(userId);
-  if (user?.role !== "admin") {
-    throw new Error("Acesso restrito a administradores");
-  }
-  return userId;
+  return await requireAdminUserId(ctx);
 }
 
 /** Hashes que JÁ existem no banco (dedupe de importação). Admin-only. */
@@ -52,8 +46,6 @@ export const checkContentHashes = query({
 export const previewImport = action({
   args: { csvContent: v.string(), filename: v.string() },
   handler: async (ctx, { csvContent, filename }) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) throw new Error("Não autenticado");
     const role = await ctx.runQuery(api.adminQuestions.getCurrentUserRole);
     if (role !== "admin") {
       throw new Error("Acesso restrito a administradores");
