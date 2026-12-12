@@ -141,8 +141,10 @@ describe("applyAnswerKey", () => {
     const exam = parseExamQuestions([PAGE_A, PAGE_B]);
     const key = parseAnswerKey("1 C\n2 B\n3 B");
     const applied = applyAnswerKey(exam.questions, key);
-    // A letra correta NÃO é gravada no parser — quem grava é o editor.
-    // Aqui só validamos que não há pendência de gabarito.
+    expect(applied[0].correctLetter).toBe("C");
+    expect(applied[0].keySource).toBe("official");
+    expect(applied[1].correctLetter).toBe("B");
+    expect(applied[2].correctLetter).toBe("B");
     expect(applied[0].reviewReasons.join(" ")).not.toContain("gabarito");
     expect(applied[1].needsReview).toBe(false);
     expect(applied[2].needsReview).toBe(false);
@@ -232,5 +234,39 @@ describe("hashStatement", () => {
 
   it("enunciados diferentes => hashes diferentes", () => {
     expect(hashStatement("pergunta A")).not.toBe(hashStatement("pergunta B"));
+  });
+});
+
+
+describe("P0 preservação e conflito de gabarito", () => {
+  it("preserva origem informada do gabarito", () => {
+    const exam = parseExamQuestions([PAGE_A]);
+    const applied = applyAnswerKey(
+      exam.questions,
+      parseAnswerKey("1 C\n2 B"),
+      "in_document",
+    );
+    expect(applied.map((q) => q.keySource)).toEqual(["in_document", "in_document"]);
+  });
+
+  it("letra conflitante não é aplicada nem inventada", () => {
+    const key = parseAnswerKey("1 A\n1 C\n2 B");
+    expect(key.conflicts).toEqual([1]);
+    expect(key.needsReview).toBe(true);
+    const applied = applyAnswerKey(parseExamQuestions([PAGE_A]).questions, key);
+    expect(applied[0].correctLetter).toBeUndefined();
+    expect(applied[0].needsReview).toBe(true);
+    expect(applied[1].correctLetter).toBe("B");
+  });
+
+  it("gabarito fora das alternativas limpa letra anterior", () => {
+    const exam = parseExamQuestions([PAGE_B]);
+    const applied = applyAnswerKey(
+      [{ ...exam.questions[0], correctLetter: "B", keySource: "official" }],
+      { answers: new Map([[3, "F"]]), conflicts: [], lineNumber: null, needsReview: false },
+    );
+    expect(applied[0].correctLetter).toBeUndefined();
+    expect(applied[0].keySource).toBeUndefined();
+    expect(applied[0].needsReview).toBe(true);
   });
 });

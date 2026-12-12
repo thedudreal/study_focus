@@ -1,5 +1,5 @@
 import { action } from "./_generated/server";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 
 /**
@@ -24,6 +24,10 @@ export const runDemoSeed = action({
     questionsCreated?: number;
     subjectsCreated?: number;
   }> => {
+    const role = await ctx.runQuery(api.adminQuestions.getCurrentUserRole, {});
+    if (role !== "admin") {
+      throw new Error("Acesso restrito a administradores");
+    }
     // 1. Exame ENEM
     const examCheck = await ctx.runQuery(internal.seedHelpers.getExamBySlug, { slug: "enem" });
     if (examCheck) {

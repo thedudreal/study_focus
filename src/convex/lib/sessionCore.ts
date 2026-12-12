@@ -248,13 +248,74 @@ export function applyOrder<T>(
  * - Modo prova (end): NUNCA antes do status final (completed|abandoned).
  */
 export function isFeedbackRevealed(
-  feedbackMode: "immediate" | "end",
-  sessionStatus: "created" | "in_progress" | "paused" | "completed" | "abandoned",
+  feedbackMode: FeedbackMode,
+  sessionStatus: SessionStatus,
 ): boolean {
   if (feedbackMode === "end") {
     return sessionStatus === "completed" || sessionStatus === "abandoned";
   }
   return true;
+}
+
+/**
+ * Revelação por questão: nunca basta o modo ser imediato. A questão precisa
+ * ter sido respondida nesta sessão; no modo prova, a sessão também precisa
+ * ter terminado. Questão pendente/pulada nunca recebe gabarito.
+ */
+export function canRevealQuestionFeedback(
+  feedbackMode: FeedbackMode,
+  sessionStatus: SessionStatus,
+  rowStatus: SessionQuestionStatus,
+): boolean {
+  if (rowStatus !== "answered") return false;
+  if (feedbackMode === "immediate") return true;
+  return sessionStatus === "completed" || sessionStatus === "abandoned";
+}
+
+/** Contagens de acerto/erro só são resultado no modo imediato ou após o fim. */
+export function canRevealSessionOutcome(
+  feedbackMode: FeedbackMode,
+  sessionStatus: SessionStatus,
+): boolean {
+  return isFeedbackRevealed(feedbackMode, sessionStatus);
+}
+
+export type AnswerFeedback =
+  | { recorded: true }
+  | {
+      recorded: true;
+      isCorrect: boolean;
+      correctLetter: string;
+      explanation?: string;
+    };
+
+/** Payload de answerQuestion: modo prova confirma registro, sem corrigir. */
+export function buildAnswerFeedback(
+  feedbackMode: FeedbackMode,
+  isCorrect: boolean,
+  correctLetter: string,
+  explanation: string | undefined,
+): AnswerFeedback {
+  if (feedbackMode === "end") return { recorded: true };
+  return { recorded: true, isCorrect, correctLetter, explanation };
+}
+
+/**
+ * Ponto único de persistência: imediato grava na resposta; prova grava só
+ * na finalização. Re-resposta nunca cria uma segunda tentativa.
+ */
+export function shouldPersistAttemptOnAnswer(
+  feedbackMode: FeedbackMode,
+  wasAnswered: boolean,
+): boolean {
+  return feedbackMode === "immediate" && !wasAnswered;
+}
+
+export function shouldPersistAttemptsOnFinish(
+  feedbackMode: FeedbackMode,
+  sessionStatus: SessionStatus,
+): boolean {
+  return feedbackMode === "end" && sessionStatus !== "completed";
 }
 
 /**

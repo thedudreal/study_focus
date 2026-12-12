@@ -11,6 +11,11 @@ import {
   computeQuestionElapsedSeconds,
   isPerQuestionTimeExpired,
   isFeedbackRevealed,
+  canRevealQuestionFeedback,
+  canRevealSessionOutcome,
+  buildAnswerFeedback,
+  shouldPersistAttemptOnAnswer,
+  shouldPersistAttemptsOnFinish,
   isAnsweredInSession,
   PER_QUESTION_GRACE_SECONDS,
   buildResultCounts,
@@ -336,5 +341,55 @@ describe("buildResultCounts", () => {
     const result = buildResultCounts([], 0, 0);
     expect(result.total).toBe(0);
     expect(result.percent).toBe(0);
+  });
+});
+
+
+describe("P0 gabarito e persistência", () => {
+  it("imediato não revela questão pendente ou pulada", () => {
+    expect(canRevealQuestionFeedback("immediate", "in_progress", "pending")).toBe(false);
+    expect(canRevealQuestionFeedback("immediate", "in_progress", "skipped")).toBe(false);
+    expect(canRevealQuestionFeedback("immediate", "completed", "pending")).toBe(false);
+  });
+
+  it("imediato revela só questão respondida nesta sessão", () => {
+    expect(canRevealQuestionFeedback("immediate", "in_progress", "answered")).toBe(true);
+  });
+
+  it("prova não revela respondida antes do fim e revela depois", () => {
+    expect(canRevealQuestionFeedback("end", "in_progress", "answered")).toBe(false);
+    expect(canRevealQuestionFeedback("end", "paused", "answered")).toBe(false);
+    expect(canRevealQuestionFeedback("end", "completed", "answered")).toBe(true);
+    expect(canRevealQuestionFeedback("end", "completed", "pending")).toBe(false);
+  });
+
+  it("resultado/contagens de prova ficam ocultos antes do fim", () => {
+    expect(canRevealSessionOutcome("end", "in_progress")).toBe(false);
+    expect(canRevealSessionOutcome("end", "completed")).toBe(true);
+    expect(canRevealSessionOutcome("immediate", "in_progress")).toBe(true);
+  });
+
+  it("answerQuestion em modo prova retorna só confirmação", () => {
+    expect(buildAnswerFeedback("end", true, "C", "explicação")).toEqual({ recorded: true });
+    expect(buildAnswerFeedback("end", false, "C", "explicação")).toEqual({ recorded: true });
+  });
+
+  it("answerQuestion imediato retorna correção após resposta", () => {
+    expect(buildAnswerFeedback("immediate", false, "C", "explicação")).toEqual({
+      recorded: true,
+      isCorrect: false,
+      correctLetter: "C",
+      explanation: "explicação",
+    });
+  });
+
+  it("persistência tem um único ponto por modo", () => {
+    expect(shouldPersistAttemptOnAnswer("immediate", false)).toBe(true);
+    expect(shouldPersistAttemptOnAnswer("immediate", true)).toBe(false);
+    expect(shouldPersistAttemptOnAnswer("end", false)).toBe(false);
+    expect(shouldPersistAttemptOnAnswer("end", true)).toBe(false);
+    expect(shouldPersistAttemptsOnFinish("end", "in_progress")).toBe(true);
+    expect(shouldPersistAttemptsOnFinish("end", "completed")).toBe(false);
+    expect(shouldPersistAttemptsOnFinish("immediate", "in_progress")).toBe(false);
   });
 });

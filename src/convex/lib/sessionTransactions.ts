@@ -61,7 +61,16 @@ export async function persistAttempt(
   selectedLetter: string | undefined,
   isCorrect: boolean,
   timeSpentSeconds: number | undefined,
-): Promise<void> {
+): Promise<boolean> {
+  // Idempotência por sessão+posição: finish repetido, retry de rede ou
+  // sessão legada já persistida na resposta não duplicam tentativa/efeitos.
+  const existing = await ctx.db
+    .query("questionAttempts")
+    .withIndex("by_session", (q) => q.eq("sessionId", sessionId))
+    .filter((q) => q.eq(q.field("sessionPosition"), sessionPosition))
+    .first();
+  if (existing) return false;
+
   await ctx.db.insert("questionAttempts", {
     userId,
     questionId: question._id,
@@ -156,4 +165,5 @@ export async function persistAttempt(
       updatedAt: Date.now(),
     });
   }
+  return true;
 }

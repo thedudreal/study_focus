@@ -105,3 +105,16 @@ genérico de exames/taxonomia; motor único de sessões.
 
 ## Fora de escopo (v1)
 Tutor de IA, recomendações por ML, monetização, apps nativos.
+
+## Etapa P0 e beta fechada
+- [x] Gabarito só é revelado no momento permitido e apenas para questão respondida
+- [x] Modo prova persiste tentativa e efeitos uma única vez, na finalização
+- [x] Funções internas de importação/gabarito deixaram de ser chamáveis pelo cliente
+- [x] Pipeline de PDF preserva letra e origem do gabarito; ausência bloqueia avanço
+- [x] Publicação bloqueia gabarito provisório/não confirmado e fonte vinculada não verificada
+- [x] Teste local UNESP 2026 quantificado, sem importar ou publicar questões
+- [ ] Codegen/typecheck/build com deployment Convex de desenvolvimento do mantenedor
+- [ ] Beta fechada autenticada, sem questões/PDFs no GitHub público e sem monetização
+- [ ] Parser por layout/colunas, contexto compartilhado, imagens, tabelas e fórmulas
+- [ ] Modo observação sem gabarito, com resposta pessoal salva e sem XP/ranking/desempenho
+- [ ] Licenças verificadas antes de qualquer abertura pública

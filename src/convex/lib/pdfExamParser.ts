@@ -20,10 +20,16 @@ export interface ParsedAlt {
   text: string;
 }
 
+export type AnswerKeySource = "official" | "in_document" | "provisional";
+
 export interface ParsedQuestion {
   number: number;
   statement: string;
   alternatives: ParsedAlt[];
+  /** Letra associada por applyAnswerKey; ausente = gabarito pendente. */
+  correctLetter?: string;
+  /** Origem da letra correta, preservada até o estágio de revisão. */
+  keySource?: AnswerKeySource;
   /** Página (1-based) onde o enunciado começa. */
   startPage: number;
   /** Questão incompleta (alternativas ausentes, enunciado vazio etc.). */
@@ -36,6 +42,8 @@ export interface ParsedQuestion {
 export interface ParsedAnswerKey {
   /** "1" -> "A" */
   answers: Map<number, string>;
+  /** Números com letras conflitantes no mesmo gabarito. */
+  conflicts: number[];
   lineNumber: string | null;
   needsReview: boolean;
   reason?: string;
@@ -76,20 +84,32 @@ export function cleanPdfText(raw: string): string {
  */
 export function parseAnswerKey(raw: string): ParsedAnswerKey {
   const answers = new Map<number, string>();
+  const conflicts = new Set<number>();
   // Separadores comuns em gabaritos oficiais: "1 A", "1-A", "1. A", "1) A",
   // "1|A". Letra A–E, case-insensitive, independente do separador.
   const lineRegex = /(\d{1,3})\s*[-–.|)\s]\s*([A-Ea-e])\b/g;
   let m: RegExpExecArray | null;
   while ((m = lineRegex.exec(raw)) !== null) {
     const num = parseInt(m[1], 10);
-    if (num >= 1 && num <= 200) answers.set(num, m[2].toUpperCase());
+    if (num >= 1 && num <= 200) {
+      const letter = m[2].toUpperCase();
+      const previous = answers.get(num);
+      if (previous !== undefined && previous !== letter) conflicts.add(num);
+      else answers.set(num, letter);
+    }
   }
-  const ok = answers.size > 0;
+  const ok = answers.size > 0 && conflicts.size === 0;
   return {
     answers,
+    conflicts: [...conflicts].sort((a, b) => a - b),
     lineNumber: null,
     needsReview: !ok,
-    reason: ok ? undefined : "Nenhum par número+letra reconhecível no gabarito.",
+    reason:
+      answers.size === 0
+        ? "Nenhum par número+letra reconhecível no gabarito."
+        : conflicts.size > 0
+          ? `Gabarito com letras conflitantes nas questões: ${[...conflicts].join(", ")}.`
+          : undefined,
   };
 }
 
@@ -212,31 +232,47 @@ export function parseExamQuestions(
 export function applyAnswerKey(
   questions: ParsedQuestion[],
   key: ParsedAnswerKey,
+  keySource: AnswerKeySource = "official",
 ): ParsedQuestion[] {
   return questions.map((q) => {
-    const letter = key.answers.get(q.number);
-    if (letter === undefined) {
+    const letter = key.answers.get(q.number)?.toUpperCase();
+    const baseReasons = q.reviewReasons.filter(
+      (r) => !r.toLowerCase().includes("gabarito"),
+    );
+    if (letter === undefined || key.conflicts.includes(q.number)) {
       return {
         ...q,
+        correctLetter: undefined,
+        keySource: undefined,
         needsReview: true,
         reviewReasons: [
-          ...q.reviewReasons,
-          "gabarito não encontrado para esta questão",
+          ...baseReasons,
+          key.conflicts.includes(q.number)
+            ? "gabarito conflitante para esta questão"
+            : "gabarito não encontrado para esta questão",
         ],
       };
     }
-    const letters = q.alternatives.map((a) => a.letter);
-    if (letters.length > 0 && !letters.includes(letter)) {
+    const letters = q.alternatives.map((a) => a.letter.toUpperCase());
+    if (!letters.includes(letter)) {
       return {
         ...q,
+        correctLetter: undefined,
+        keySource: undefined,
         needsReview: true,
         reviewReasons: [
-          ...q.reviewReasons,
+          ...baseReasons,
           `gabarito ${letter} não existe entre as alternativas parseadas`,
         ],
       };
     }
-    return q;
+    return {
+      ...q,
+      correctLetter: letter,
+      keySource,
+      needsReview: baseReasons.length > 0,
+      reviewReasons: baseReasons,
+    };
   });
 }
 

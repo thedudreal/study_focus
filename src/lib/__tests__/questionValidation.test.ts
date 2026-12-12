@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { validateQuestion, normalizeLetter, normalizeDifficulty } from "@/convex/lib/questionValidation";
+import {
+  validateQuestion,
+  validatePublicationReadiness,
+  normalizeLetter,
+  normalizeDifficulty,
+} from "@/convex/lib/questionValidation";
 
 const valid = {
   statement: "Quanto é 2 + 2?",
@@ -101,5 +106,31 @@ describe("normalizeDifficulty", () => {
     expect(normalizeDifficulty("hard")).toBe("hard");
     expect(normalizeDifficulty("Média")).toBe("medium");
     expect(normalizeDifficulty("qualquer coisa")).toBe("medium");
+  });
+});
+
+
+describe("validatePublicationReadiness", () => {
+  it("bloqueia gabarito provisório e gabarito só extraído do documento", () => {
+    expect(validatePublicationReadiness({ keySource: "provisional" }).valid).toBe(false);
+    expect(validatePublicationReadiness({ keySource: "in_document" }).valid).toBe(false);
+  });
+
+  it("bloqueia fonte vinculada não verificada", () => {
+    expect(
+      validatePublicationReadiness({
+        keySource: "official",
+        sourceVerificationStatus: "pending",
+      }).valid,
+    ).toBe(false);
+  });
+
+  it("permite gabarito oficial com fonte verificada", () => {
+    expect(
+      validatePublicationReadiness({
+        keySource: "official",
+        sourceVerificationStatus: "verified",
+      }),
+    ).toEqual({ valid: true, errors: [] });
   });
 });

@@ -33,6 +33,8 @@ export const getTodayState = query({
 export const getWeeklyRanking = query({
   args: {},
   handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) throw new Error("Não autenticado");
     const weekAgo = Date.now() - 7 * 86_400_000;
 
     const attempts = await ctx.db.query("questionAttempts").collect();
@@ -45,7 +47,7 @@ export const getWeeklyRanking = query({
     }
 
     const users = await ctx.db.query("users").collect();
-    const nameById = new Map(users.map((u) => [u._id, u.name ?? u.email ?? "Anônimo"]));
+    const nameById = new Map(users.map((u) => [u._id, u.name ?? "Anônimo"]));
 
     return [...xpByUser.entries()]
       .map(([userId, xp]) => ({

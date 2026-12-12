@@ -36,11 +36,11 @@ export function searchPublishedQuestions(filters: QuestionFilters) {
   } as const;
 }
 
-/** Detalhe de questão publicada, com ou sem gabarito (controle do player). */
-export function getQuestionPublic(questionId: Id<"questions">, includeAnswer: boolean) {
+/** Detalhe público de questão publicada, sempre sem gabarito. */
+export function getQuestionPublic(questionId: Id<"questions">) {
   return {
     query: api.questions.getQuestion,
-    args: { questionId, includeAnswer },
+    args: { questionId },
   } as const;
 }
 

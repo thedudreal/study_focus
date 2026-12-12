@@ -162,3 +162,22 @@ src/
 
 Documentação adicional: [`ARCHITECTURE.md`](./ARCHITECTURE.md),
 [`DATABASE.md`](./DATABASE.md), [`ROADMAP.md`](./ROADMAP.md).
+
+## Estado atual e beta fechada
+
+A direção vigente é preservar React, TypeScript, Vite e Convex. A etapa P0
+fechou vazamentos de gabarito, duplicação de efeitos no modo prova, funções
+internas expostas e perda de gabarito no pipeline de PDF. Isso não significa
+que o produto esteja pronto para lançamento público.
+
+A primeira beta será **fechada**, para uso do mantenedor e de colegas
+convidados, com acesso autenticado, sem monetização e sem link público para
+o banco de questões. PDFs e questões reais não devem entrar neste repositório
+público. Fonte e licença de cada prova devem ficar registradas como
+pendentes até verificação; abrir ao público exige buscar licença antes.
+
+O teste local com UNESP 2026, 1ª fase, detectou as 90 questões e leu as 90
+respostas do gabarito, mas a extração em duas colunas quebrou enunciados e
+alternativas em parte relevante da prova. Portanto, o parser atual serve para
+triagem e revisão, não para publicação automática. Detalhes, checklist de
+deploy e desenho do futuro modo de observação estão em [`BETA.md`](./BETA.md).

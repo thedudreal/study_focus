@@ -14,7 +14,11 @@ import {
   computeElapsedSeconds,
   computeQuestionElapsedSeconds,
   isPerQuestionTimeExpired,
-  isFeedbackRevealed,
+  canRevealQuestionFeedback,
+  canRevealSessionOutcome,
+  buildAnswerFeedback,
+  shouldPersistAttemptOnAnswer,
+  shouldPersistAttemptsOnFinish,
   PER_QUESTION_GRACE_SECONDS,
   SESSION_TYPE_LABEL,
 } from "./lib/sessionCore";
@@ -126,14 +130,17 @@ async function getQuestionGroups(
  */
 function groupsToStates(
   groups: QuestionGroup[],
-  showFeedback: boolean,
+  feedbackMode: "immediate" | "end",
+  sessionStatus: "created" | "in_progress" | "paused" | "completed" | "abandoned",
 ): SessionQuestionState[] {
   return groups.map((g) => ({
     questionId: g.row.questionId,
     position: g.row.position,
     status: g.row.status,
     selectedLetter: g.row.status === "answered" ? g.row.selectedLetter : undefined,
-    isCorrect: g.row.status === "answered" && showFeedback ? g.row.isCorrect : undefined,
+    isCorrect: canRevealQuestionFeedback(feedbackMode, sessionStatus, g.row.status)
+      ? g.row.isCorrect
+      : undefined,
     timeSpentSeconds: g.row.timeSpentSeconds,
     markedForReview: g.row.markedForReview,
   }));
@@ -378,7 +385,9 @@ export const getSessionState = query({
     const paused = session.status === "paused";
     // REGRA DE CORREÇÃO (pura, em sessionCore): gabarito/acerto-erro só no
     // modo estudo, ou no modo prova APÓS o status final — nunca antes.
-    const showFeedback = isFeedbackRevealed(session.feedbackMode, session.status);
+    const showFeedback = group
+      ? canRevealQuestionFeedback(session.feedbackMode, session.status, group.row.status)
+      : false;
 
     const elapsed = paused
       ? computeElapsedSeconds(
@@ -470,7 +479,7 @@ export const getSessionState = query({
               timeSpentSeconds: group.review.timeSpentSeconds,
               marked: group.review.marked,
             },
-      questions: groupsToStates(groups, showFeedback),
+      questions: groupsToStates(groups, session.feedbackMode, session.status),
     };
   },
 });
@@ -588,10 +597,12 @@ export const answerQuestion = mutation({
       });
     }
 
-    // Primeira resposta grava tentativa + caderno de erros + stats.
-    // Re-resposta (aprendizado) reconcilia os registros sem duplicar histórico.
+    // Ponto único de persistência:
+    // - imediato: primeira resposta grava tentativa/efeitos; re-resposta reconcilia.
+    // - prova (end): só o snapshot é atualizado agora. Tentativa, XP, erros e
+    //   estatísticas são persistidos uma única vez em finishSession.
     const userId = session.userId;
-    if (!wasAnswered) {
+    if (shouldPersistAttemptOnAnswer(session.feedbackMode, wasAnswered)) {
       await persistAttempt(
         ctx,
         userId,
@@ -602,7 +613,7 @@ export const answerQuestion = mutation({
         isCorrect,
         timeSpentSeconds,
       );
-    } else {
+    } else if (session.feedbackMode === "immediate" && wasAnswered) {
       await reconcileReanswer(
         ctx,
         userId,
@@ -616,12 +627,12 @@ export const answerQuestion = mutation({
       );
     }
 
-    return {
+    return buildAnswerFeedback(
+      session.feedbackMode,
       isCorrect,
-      // gabarito volta só no modo imediato (modo prova corrige no final)
-      correctLetter: session.feedbackMode === "immediate" ? question.correctLetter : undefined,
-      explanation: session.feedbackMode === "immediate" ? question.explanation : undefined,
-    };
+      question.correctLetter,
+      question.explanation,
+    );
   },
 });
 
@@ -873,14 +884,35 @@ export const finishSession = mutation({
   handler: async (ctx, { sessionId }) => {
     const session = await requireOwnedSession(ctx, sessionId);
 
-    if (session.status === "completed") {
-      throw new Error("Sessão já finalizada");
-    }
-
     const groups = await getQuestionGroups(ctx, sessionId);
 
-    // Modo "end" (prova): tentativas persistidas AGORA, em bloco.
-    if (session.feedbackMode === "end") {
+    // Finalizar de novo é idempotente: devolve o resumo sem persistir nada.
+    if (session.status === "completed") {
+      const answered = groups.filter((g) => g.row.status === "answered").length;
+      const correct = groups.filter((g) => g.row.isCorrect === true).length;
+      const skipped = groups.filter((g) => g.row.status === "skipped").length;
+      const marked = groups.filter((g) => g.row.markedForReview).length;
+      const total = groups.length || session.questionCount;
+      return {
+        total,
+        answered,
+        correct,
+        incorrect: answered - correct,
+        blank: total - answered - skipped,
+        skipped,
+        marked,
+        percent: total > 0 ? Math.round((correct / total) * 100) : 0,
+        elapsedSeconds: session.timerSeconds ?? 0,
+      };
+    }
+    if (session.status === "abandoned") {
+      throw new Error("Sessão abandonada não pode ser finalizada");
+    }
+
+    // Modo "end" (prova): tentativas persistidas AGORA, em bloco, uma vez.
+    // persistAttempt também é idempotente por sessão+posição para proteger
+    // sessões legadas criadas antes desta correção.
+    if (shouldPersistAttemptsOnFinish(session.feedbackMode, session.status)) {
       for (const g of groups) {
         if (g.row.status !== "answered" || !g.question) continue;
         await persistAttempt(
@@ -942,15 +974,18 @@ export const getSessionResult = query({
     if (!session) return null;
     const groups = await getQuestionGroups(ctx, sessionId);
 
+    const revealOutcome = canRevealSessionOutcome(session.feedbackMode, session.status);
     const answered = groups.filter((g) => g.row.status === "answered").length;
-    const correct = groups.filter((g) => g.row.isCorrect === true).length;
+    const correct = revealOutcome
+      ? groups.filter((g) => g.row.isCorrect === true).length
+      : 0;
     const skipped = groups.filter((g) => g.row.status === "skipped").length;
     const marked = groups.filter((g) => g.row.markedForReview).length;
     const total = groups.length || session.questionCount;
 
     const bySubject = new Map<string, { name: string; total: number; correct: number }>();
     for (const g of groups) {
-      if (g.row.status !== "answered" || !g.question) continue;
+      if (!revealOutcome || g.row.status !== "answered" || !g.question) continue;
       const subject = g.subjectRow ?? (await ctx.db.get(g.question.subjectId));
       const entry = bySubject.get(g.question.subjectId) ?? {
         name: subject?.name ?? "—",
@@ -983,7 +1018,7 @@ export const getSessionResult = query({
       blank: total - answered - skipped,
       skipped,
       marked,
-      percent: total > 0 ? Math.round((correct / total) * 100) : 0,
+      percent: revealOutcome && total > 0 ? Math.round((correct / total) * 100) : 0,
       elapsedSeconds: elapsed,
       bySubject: [...bySubject.values()].sort((a, b) => b.total - a.total),
     };
@@ -1001,21 +1036,29 @@ export const getResultQuestions = query({
     const session = await getOwnedSession(ctx, sessionId);
     if (!session) return null;
 
-    // Gabarito liberado? Modo prova: só após finalizar; modo estudo: sempre.
-    const reveal = isFeedbackRevealed(session.feedbackMode, session.status);
+    // Revisão detalhada só existe após o término, em qualquer modo. Mesmo
+    // então, questão não respondida não recebe gabarito/explicação.
+    const reveal =
+      session.status === "completed" || session.status === "abandoned";
     if (!reveal) return null;
 
     const groups = await getQuestionGroups(ctx, sessionId);
-    const questions = groups.map((g) => ({
+    const questions = groups.map((g) => {
+      const revealQuestion = canRevealQuestionFeedback(
+        session.feedbackMode,
+        session.status,
+        g.row.status,
+      );
+      return {
       position: g.row.position,
       questionId: g.question!._id,
       statement: g.question!.statement,
       context: g.question!.context,
       alternatives: g.question!.alternatives,
-      correctLetter: g.question!.correctLetter,
-      explanation: g.question!.explanation,
+      correctLetter: revealQuestion ? g.question!.correctLetter : undefined,
+      explanation: revealQuestion ? g.question!.explanation : undefined,
       selectedLetter: g.row.selectedLetter,
-      isCorrect: g.row.isCorrect,
+      isCorrect: revealQuestion ? g.row.isCorrect : undefined,
       status: g.row.status,
       markedForReview: g.row.markedForReview,
       timeSpentSeconds: g.row.timeSpentSeconds,
@@ -1028,7 +1071,8 @@ export const getResultQuestions = query({
       sourceRef: g.question!.sourceRef,
       videoUrl: g.videoRow?.url,
       videoTitle: g.videoRow?.title,
-    }));
+      };
+    });
 
     return { reveal: true as const, questions };
     // Modo prova em andamento: null (o gabarito NÃO sai daqui — o cliente
@@ -1067,6 +1111,7 @@ export const listHistory = query({
               s.pausedAccumSeconds,
             )
           : undefined);
+      const revealOutcome = canRevealSessionOutcome(s.feedbackMode, s.status);
       return {
         _id: s._id,
         type: s.type,
@@ -1075,13 +1120,13 @@ export const listHistory = query({
         status: s.status,
         questionCount: s.questionCount,
         answeredCount: s.answeredCount,
-        correctCount: s.correctCount,
-        incorrectCount: s.incorrectCount,
+        correctCount: revealOutcome ? s.correctCount : 0,
+        incorrectCount: revealOutcome ? s.incorrectCount : 0,
         startedAt: s.startedAt,
         completedAt: s.completedAt,
         elapsedSeconds: elapsed,
         percent:
-          s.questionCount > 0
+          revealOutcome && s.questionCount > 0
             ? Math.round((s.correctCount / s.questionCount) * 100)
             : 0,
       };
@@ -1129,6 +1174,9 @@ export const retryErrorsSession = mutation({
   args: { sessionId: v.id("studySessions") },
   handler: async (ctx, { sessionId }) => {
     const session = await requireOwnedSession(ctx, sessionId);
+    if (!canRevealSessionOutcome(session.feedbackMode, session.status)) {
+      throw new Error("Finalize a sessão antes de treinar os erros.");
+    }
 
     const groups = await getQuestionGroups(ctx, sessionId);
     const wrongIds = groups

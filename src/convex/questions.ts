@@ -119,13 +119,16 @@ export const searchQuestions = query({
   },
 });
 
-/** Detalhe completo de uma questão (com ou sem gabarito, conforme contexto). */
+/**
+ * Detalhe público de uma questão. Gabarito/explicação nunca são aceitos do
+ * cliente nem revelados aqui; correção só existe dentro de uma sessão, no
+ * momento permitido, ou no painel admin autenticado.
+ */
 export const getQuestion = query({
   args: {
     questionId: v.id("questions"),
-    includeAnswer: v.boolean(),
   },
-  handler: async (ctx, { questionId, includeAnswer }) => {
+  handler: async (ctx, { questionId }) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) throw new Error("Não autenticado");
 
@@ -143,8 +146,8 @@ export const getQuestion = query({
       statement: q.statement,
       context: q.context,
       alternatives: q.alternatives,
-      correctLetter: includeAnswer ? q.correctLetter : undefined,
-      explanation: includeAnswer ? q.explanation : undefined,
+      correctLetter: undefined,
+      explanation: undefined,
       difficulty: q.difficulty,
       subjectName: subject?.name,
       topicName: topic?.name,

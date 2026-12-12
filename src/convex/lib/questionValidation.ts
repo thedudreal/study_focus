@@ -96,3 +96,30 @@ export function normalizeDifficulty(
   if (["difícil", "dificil", "hard", "h", "3"].includes(value)) return "hard";
   return "medium";
 }
+
+/**
+ * Trava de publicação: estrutura válida não basta. Gabarito provisório ou
+ * apenas extraído do documento ainda não é correção confiável para aluno;
+ * fonte vinculada precisa estar verificada. Ausência de keySource é legado/
+ * autoria manual e continua permitida nesta etapa, mas deve migrar para um
+ * answerKeyStatus explícito antes de importação em massa.
+ */
+export function validatePublicationReadiness(input: {
+  keySource?: "official" | "in_document" | "provisional";
+  sourceVerificationStatus?: "unverified" | "pending" | "verified" | "rejected";
+}): ValidationResult {
+  const errors: string[] = [];
+  if (input.keySource === "provisional") {
+    errors.push("gabarito provisório não pode ser publicado como correção");
+  }
+  if (input.keySource === "in_document") {
+    errors.push("gabarito extraído do documento aguarda confirmação oficial");
+  }
+  if (
+    input.sourceVerificationStatus !== undefined &&
+    input.sourceVerificationStatus !== "verified"
+  ) {
+    errors.push("fonte/licença ainda não verificada");
+  }
+  return { valid: errors.length === 0, errors };
+}

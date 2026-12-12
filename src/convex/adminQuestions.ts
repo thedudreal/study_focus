@@ -3,7 +3,11 @@ import { query, mutation } from "./_generated/server";
 import type { GenericMutationCtx, GenericQueryCtx } from "convex/server";
 import type { DataModel, Id, Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
-import { validateQuestion, normalizeLetter } from "./lib/questionValidation";
+import {
+  validateQuestion,
+  validatePublicationReadiness,
+  normalizeLetter,
+} from "./lib/questionValidation";
 
 /**
  * ADMIN — QUESTÕES
@@ -53,11 +57,33 @@ const alternativesValidator = v.array(
 
 /** Transições permitidas do fluxo editorial. */
 const ALLOWED_TRANSITIONS: Record<string, string[]> = {
-  draft: ["review", "published", "archived"],
+  draft: ["review", "archived"],
   review: ["published", "draft", "archived"],
   published: ["archived", "draft"],
   archived: ["draft", "review"],
 };
+
+async function publicationErrors(
+  ctx: GenericMutationCtx<DataModel>,
+  q: Doc<"questions">,
+): Promise<string[]> {
+  const validation = validateQuestion({
+    statement: q.statement,
+    alternatives: q.alternatives,
+    correctLetter: q.correctLetter,
+    subjectId: q.subjectId,
+    examId: q.examId,
+    editionId: q.editionId,
+  });
+  const source = q.sourceDbId ? await ctx.db.get(q.sourceDbId) : null;
+  const readiness = validatePublicationReadiness({
+    keySource: q.keySource,
+    sourceVerificationStatus: q.sourceDbId
+      ? source?.verificationStatus ?? "unverified"
+      : undefined,
+  });
+  return [...validation.errors, ...readiness.errors];
+}
 
 /**
  * Valida e escreve a questão + sincroniza as alternativas em questionOptions.
@@ -388,11 +414,21 @@ export const updateQuestion = mutation({
       editionId: args.editionId,
       difficulty: args.difficulty,
       questionType: existing.questionType ?? "multiple_choice",
-      status: existing.status,
+      // Mudar a letra invalida a proveniência anterior: volta para revisão
+      // como provisória e não permanece publicada corrigindo aluno.
+      status:
+        existing.status === "published" &&
+        normalizeLetter(args.correctLetter) !== normalizeLetter(existing.correctLetter)
+          ? "review"
+          : existing.status,
       sourceDbId: args.sourceDbId,
       imageUrl: args.imageUrl,
       importBatchId: existing.importBatchId,
       contentHash: existing.contentHash,
+      keySource:
+        normalizeLetter(args.correctLetter) === normalizeLetter(existing.correctLetter)
+          ? existing.keySource
+          : "provisional",
     });
   },
 });
@@ -417,20 +453,12 @@ export const setStatus = mutation({
       );
     }
 
-    // Publicar exige revalidação: nunca publicar questão quebrada.
+    // Publicar exige revalidação estrutural, gabarito confiável e fonte
+    // verificada quando houver fonte vinculada.
     if (status === "published") {
-      const validation = validateQuestion({
-        statement: q.statement,
-        alternatives: q.alternatives,
-        correctLetter: q.correctLetter,
-        subjectId: q.subjectId,
-        examId: q.examId,
-        editionId: q.editionId,
-      });
-      if (!validation.valid) {
-        throw new Error(
-          `Não é possível publicar: ${validation.errors.join("; ")}`,
-        );
+      const errors = await publicationErrors(ctx, q);
+      if (errors.length > 0) {
+        throw new Error(`Não é possível publicar: ${errors.join("; ")}`);
       }
     }
 
@@ -481,20 +509,9 @@ export const bulkSetStatus = mutation({
         continue;
       }
       if (status === "published") {
-        const validation = validateQuestion({
-          statement: q.statement,
-          alternatives: q.alternatives,
-          correctLetter: q.correctLetter,
-          subjectId: q.subjectId,
-          examId: q.examId,
-          editionId: q.editionId,
-        });
-        if (!validation.valid) {
-          results.push({
-            id: questionId,
-            ok: false,
-            error: validation.errors.join("; "),
-          });
+        const errors = await publicationErrors(ctx, q);
+        if (errors.length > 0) {
+          results.push({ id: questionId, ok: false, error: errors.join("; ") });
           continue;
         }
       }
